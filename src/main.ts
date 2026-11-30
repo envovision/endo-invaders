@@ -401,7 +401,7 @@ class Game extends Phaser.Scene{
     const node=this.add.container(px,y,parts);
     const healthBar=boss?this.add.graphics():undefined;
     if(healthBar){node.add(healthBar);this.drawBossHealth(healthBar,1);}
-    const hp=boss?30:[2.2,3.8,4.4,2.4,4.8,5.1][k];
+    const hp=boss?18:[2.2,3.8,4.4,2.4,4.8,5.1][k];
     const initialMode=this.level===1?'formation':this.level>=3&&group>=0?'swarm':'formation';
     this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?8:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
       alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar});
@@ -444,7 +444,7 @@ class Game extends Phaser.Scene{
           if(Math.random()<chance)e.mode=Math.random()<.57?'dive':'swarm';
           else if(e.mode!=='rage')e.mode='formation';
         }
-        if(e.boss)e.mode=this.integrity<30?'rage':'orbit';
+        if(e.boss)e.mode='orbit';
         e.targetX=Phaser.Math.Clamp(this.player.x+(Math.random()-.5)*140,32,W-32);
         e.decision=1.15+Math.random()*(this.level===1?2.5:1.8);
       }
@@ -459,7 +459,7 @@ class Game extends Phaser.Scene{
       }else if(e.mode==='dive'||e.mode==='rage'){
         forceX+=(e.targetX-e.node.x)*(e.mode==='rage'?1.1:.7);
       }else if(e.mode==='orbit'){
-        forceX+=(W/2+Math.sin(now*1.05)*99-e.node.x)*.45;
+        forceX+=(W/2+Math.sin(now*.88)*67-e.node.x)*.65;
       }else{
         forceX+=Math.sin(now*.88+e.group*.65)*26;
       }
@@ -476,7 +476,10 @@ class Game extends Phaser.Scene{
       const speed=(cfg.speed+e.kind*3)*(1+Math.min(.32,e.rage*.055)+Math.min(.16,this.aggression*.018));
       e.node.x+=Phaser.Math.Clamp(e.vx+forceX,-speed*2.1,speed*2.1)*dt;
       const dive=e.mode==='dive'||e.mode==='rage';
-      e.node.y+=(e.boss?8.5:cfg.speed*(e.kind===3?1.18:.8))*(dive?1.45:1)*(1+Math.min(.2,e.rage*.045))*dt;
+      if(e.boss){
+        // Boss stays in the fighting arena rather than running out the clock.
+        e.node.y=282+Math.sin(now*.66)*47;
+      }else e.node.y+=cfg.speed*(e.kind===3?1.18:.8)*(dive?1.45:1)*(1+Math.min(.2,e.rage*.045))*dt;
       if(e.kind===3)e.node.angle=Math.sin(now*2+e.phase)*26;
       else if(e.kind===5)e.node.angle=Math.sin(now*1.4+e.phase)*10;
       if(e.node.x<27){e.node.x=27;e.vx=Math.abs(e.vx);}
@@ -518,7 +521,7 @@ class Game extends Phaser.Scene{
     if(special)this.glass.trigger(x,y,color,big);
   }
   private hit(e:Enemy,damage:number){
-    if(!e.alive)return;e.hp-=damage;
+    if(!e.alive)return;e.hp-=e.boss?damage*1.7:damage;
     if(e.boss&&e.healthBar)this.drawBossHealth(e.healthBar,Math.max(0,e.hp/e.max));
     if(e.hp>0){if(this.level>=4&&!e.boss){e.rage=Math.min(5,e.rage+1);e.mode='rage';e.decision=1.1;e.targetX=this.player.x;}e.node.setAlpha(e.boss?.86:.38+e.hp/e.max*.62);e.node.setScale(e.boss?1.055:1.13);
       this.time.delayedCall(75,()=>{if(e.alive)e.node.setScale(1)});return;}
@@ -562,10 +565,10 @@ class Game extends Phaser.Scene{
     if(this.level===5){
       if(this.spawned===0&&this.timeInLevel>1){this.spawnEnemy(W/2,182,2,true);this.spawned=1;}
       // Boss periodically summons small escorts; only the boss counts toward victory.
-      if(this.spawned===1&&this.timeInLevel-this.lastVolley>8){
+      if(this.spawned===1&&this.timeInLevel-this.lastVolley>12){
         const escorts=this.enemies.filter(e=>e.alive&&!e.boss).length;
-        if(escorts<5){const gid=this.groupSerial++;
-          for(let i=0;i<3;i++)this.spawnEnemy(115+i*80,176,i===1?3:4,false,true,gid);}
+        if(escorts<3){const gid=this.groupSerial++;
+          for(let i=0;i<2;i++)this.spawnEnemy(115+i*130,176,i===1?3:4,false,true,gid);}
         this.lastVolley=this.timeInLevel;
       }
     }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.level===1&&this.spawned===0?.55:cfg.spawn*3.5)){
