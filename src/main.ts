@@ -163,4 +163,4 @@ class Game extends Phaser.Scene {
     this.enemies=this.enemies.filter(e=>e.alive);this.shots=this.shots.filter(s=>s.sprite.active);this.goo=this.goo.filter(g=>g.life>0);
   }
 }
-new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#090e1b',resolution:Math.min(3,Math.max(2,window.devicePixelRatio||1)),scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,width:W,height:H},scene:[Game],render:{antialias:true,pixelArt:false},input:{activePointers:3}});
+new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#090e1b',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,width:W,height:H},scene:[Game],render:{antialias:true,pixelArt:false},input:{activePointers:3}});
