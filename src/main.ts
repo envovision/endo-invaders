@@ -390,7 +390,6 @@ class Game extends Phaser.Scene{
         const spike=disk(Math.cos(angle)*(r+5),Math.sin(angle)*(r+5),boss?7:3);
         parts.push(spike);if(boss)bossSpikes.push(spike);
       }
-    }
     }else if(k===1){ // bacillus, rod-shaped with flagella
       parts.push(this.add.ellipse(0,0,20,43,color).setStrokeStyle(2,0xf0ffff,.55));
       for(let i=0;i<4;i++){const ang=i*1.1;parts.push(this.add.ellipse(Math.sin(ang)*13,-20+i*13,3,14,0xd7faff,.6).setAngle(i%2?-28:28));}
