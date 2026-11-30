@@ -96,44 +96,92 @@ class Game extends Phaser.Scene{
     const src=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter();filter.type='lowpass';filter.frequency.value=1650;
     src.buffer=buffer;gain.gain.value=volume;src.connect(filter);filter.connect(gain);gain.connect(c.destination);src.start();
   }
-  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');[440,554,659,880].forEach((n,i)=>this.time.delayedCall(i*135,()=>this.tone(n,.18,.085,'triangle')));}
-  // Original arcade score: composed as four short phrases with an evolving minor-key outbreak variation.
-  // Notes are synthesized live via Web Audio, not loaded from any existing copyrighted composition.
-  private noteAt(freq:number,dur:number,when:number,vol:number,type:OscillatorType='triangle'){
+  private audioTest(){
+    this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');
+    if(!this.audio)return;
+    const t=this.audio.currentTime+.04;
+    // The preview plays the game's actual opening phrase, rather than a diagnostic beep.
+    [392,494,587,523,659,587,494,392].forEach((n,i)=>this.instrument(n,.19,t+i*.17,.095,'clarinet'));
+    this.instrument(98,1.0,t,.10,'bass');
+    this.instrument(146.83,.38,t+.68,.065,'piano');
+  }
+  // An original cartoon-arcade score: syncopated lead, jaunty bass, short piano
+  // stabs, brushed percussion and occasional playful pitch bends.
+  // This is an independently composed theme, not a reconstruction of other game music.
+  private instrument(freq:number,dur:number,when:number,vol:number,voice:'clarinet'|'piano'|'bass'|'pluck'|'brass'='clarinet'){
     if(this.muted||!this.audio||this.audio.state!=='running')return;
-    const c=this.audio,o=c.createOscillator(),g=c.createGain(),filter=c.createBiquadFilter();
-    filter.type='lowpass';filter.frequency.value=type==='sawtooth'?850:2100;
-    o.type=type;o.frequency.value=freq;
-    g.gain.setValueAtTime(.0001,when);
-    g.gain.exponentialRampToValueAtTime(Math.max(.003,vol),when+.015);
-    g.gain.exponentialRampToValueAtTime(.0001,when+dur);
-    o.connect(filter);filter.connect(g);g.connect(c.destination);
-    o.start(when);o.stop(when+dur+.025);
+    const ctx=this.audio;
+    const osc=ctx.createOscillator(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
+    const low=voice==='bass',perc=voice==='piano'||voice==='pluck';
+    osc.type=voice==='clarinet'?'square':voice==='bass'?'sine':voice==='brass'?'sawtooth':'triangle';
+    filter.type='lowpass';filter.frequency.value=low?500:voice==='clarinet'?1700:voice==='brass'?1100:2800;
+    filter.Q.value=voice==='clarinet'?1.1:.4;
+    osc.frequency.setValueAtTime(freq,when);
+    if(voice==='brass'){osc.frequency.setValueAtTime(freq*.93,when);osc.frequency.exponentialRampToValueAtTime(freq,when+.055);}
+    if(voice==='pluck')osc.frequency.exponentialRampToValueAtTime(freq*.985,when+dur);
+    const attack=perc?.006:low?.012:.035;
+    const peak=Math.max(.001,vol);
+    gain.gain.setValueAtTime(.0001,when);
+    gain.gain.exponentialRampToValueAtTime(peak,when+attack);
+    if(perc)gain.gain.exponentialRampToValueAtTime(peak*.23,when+Math.min(.11,dur*.55));
+    else gain.gain.setValueAtTime(peak*.65,when+Math.max(attack+.001,dur*.6));
+    gain.gain.exponentialRampToValueAtTime(.0001,when+dur);
+    osc.connect(filter);filter.connect(gain);gain.connect(ctx.destination);
+    osc.start(when);osc.stop(when+dur+.03);
+  }
+  private percussion(when:number,accent=false,dark=false){
+    if(this.muted||!this.audio||this.audio.state!=='running')return;
+    const ctx=this.audio,len=Math.floor(ctx.sampleRate*.095);
+    const buffer=ctx.createBuffer(1,len,ctx.sampleRate),data=buffer.getChannelData(0);
+    for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.4);
+    const src=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();
+    src.buffer=buffer;f.type=dark?'lowpass':'highpass';f.frequency.value=dark?580:accent?1400:3500;
+    g.gain.value=dark?.035:accent?.024:.012;
+    src.connect(f);f.connect(g);g.connect(ctx.destination);src.start(when);
   }
   private musicTick(){
     if(!this.audio||this.audio.state!=='running'||this.muted)return;
     const danger=this.started&&(this.integrity<44||this.level===5);
     const mode=danger?'danger':this.started?'play':'menu';
-    if(this.musicMode!==mode){this.musicMode=mode;this.musicStep=0;this.musicTime=this.audio.currentTime+.03;}
-    if(this.musicTime<this.audio.currentTime-.15)this.musicTime=this.audio.currentTime+.035;
-    const tempo=mode==='danger'?79:mode==='play'?126:108;
-    const beat=60/tempo/2; // eighth notes
-    const cheerful=[330,392,440,523,494,440,392,330,294,349,392,494,440,392,349,294,
-      330,392,523,587,523,440,392,330,349,440,523,659,587,523,440,392];
-    const tension=[196,0,233,220,196,0,185,175,164,0,196,185,146,0,164,175,
-      196,0,220,233,262,0,233,220,185,0,175,164,146,0,131,147];
-    const melody=mode==='danger'?tension:cheerful;
-    const bass=mode==='danger'?[65.41,58.27,55,49]:[82.41,73.42,87.31,98];
-    const chord=mode==='danger'?[130.81,116.54,110,98]:[164.81,146.83,174.61,196];
-    while(this.musicTime<this.audio.currentTime+.2){
-      const step=this.musicStep%32,bar=Math.floor(step/8),freq=melody[step];
-      if(freq)this.noteAt(freq,beat*.88,this.musicTime,mode==='danger'?.055:.062,mode==='danger'?'sine':'triangle');
-      if(step%4===0){
-        this.noteAt(bass[bar],beat*3.4,this.musicTime,mode==='danger'?.105:.075,mode==='danger'?'sawtooth':'sine');
-        this.noteAt(chord[bar],beat*2.7,this.musicTime,.018,'triangle');
+    if(this.musicMode!==mode){
+      this.musicMode=mode;this.musicStep=0;this.musicTime=this.audio.currentTime+.05;
+    }
+    const now=this.audio.currentTime;
+    if(this.musicTime<now-.2)this.musicTime=now+.04;
+    // Bright 6/8 swing in menu and standard play; slower half-time motif in outbreak.
+    const bpm=mode==='danger'?84:mode==='play'?132:116;
+    const stepDuration=60/bpm/2;
+    // 32-note theme with rests, leaps, and an answer phrase.
+    const cheerful=[392,494,587,0,659,587,523,494,440,523,659,587,523,440,392,0,
+       494,587,698,659,587,523,494,0,392,440,523,587,494,440,392,0];
+    const ominous=[196,0,233,196,0,175,164,0,196,0,220,185,175,0,146,0,
+       164,196,233,0,220,196,175,0,155,0,146,138,0,130,0,0];
+    const bass=mode==='danger'?[65.41,58.27,55,49]:[98,110,87.31,98];
+    const harmonies=mode==='danger'?
+      [[196,233.08],[174.61,220],[164.81,196],[146.83,185]]:
+      [[196,246.94,293.66],[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66]];
+    while(this.musicTime<now+.22){
+      const step=this.musicStep%32,bar=Math.floor(step/8),time=this.musicTime;
+      const note=(mode==='danger'?ominous:cheerful)[step];
+      // A tiny rhythmic offset produces a human, cartoon-like bounce.
+      const swung=step%2===1?stepDuration*.16:0;
+      if(note)this.instrument(note,stepDuration*(mode==='danger'?1.35:1.04),time+swung,
+        mode==='danger'?.06:.052,mode==='danger'?'brass':'clarinet');
+      if(step%8===0){
+        this.instrument(bass[bar],stepDuration*5.7,time,mode==='danger'?.15:.095,'bass');
+        for(const [i,pitch] of harmonies[bar].entries())
+          this.instrument(pitch,stepDuration*(mode==='danger'?4:2.1),time+i*.011,
+            mode==='danger'?.019:.022,'piano');
       }
-      if(step%8===4)this.noteAt(bass[bar]*2,beat*1.6,this.musicTime,.034,'sine');
-      this.musicStep++;this.musicTime+=beat;
+      if(step%8===4){
+        this.instrument(bass[bar]*2,stepDuration*1.6,time,.065,'pluck');
+      }
+      if(mode!=='danger'&&(step%8===3||step%8===7)){
+        this.instrument([783.99,880,698.46,783.99][bar],stepDuration*.6,time,.024,'pluck');
+      }
+      if(step%2===0)this.percussion(time,step%4===0,mode==='danger');
+      this.musicStep++;
+      this.musicTime+=stepDuration;
     }
   }
   private clearOverlay(){this.overlay.removeAll(true);this.overlay.setVisible(true);}
