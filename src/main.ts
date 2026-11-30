@@ -25,7 +25,7 @@ class Game extends Phaser.Scene{
   private buttons:Phaser.GameObjects.Rectangle[]=[];private overlay!:Phaser.GameObjects.Container;
   private keyboard?:{left:Phaser.Input.Keyboard.Key;right:Phaser.Input.Keyboard.Key;one:Phaser.Input.Keyboard.Key;two:Phaser.Input.Keyboard.Key;three:Phaser.Input.Keyboard.Key};
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
-  private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private lastSpawn=0;private lastShot=0;
+  private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
   private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
   private audio?:AudioContext;private muted=false;
   constructor(){super('Game');}
@@ -133,7 +133,7 @@ class Game extends Phaser.Scene{
     this.enemies=[];this.shots=[];this.particles=[];this.drips=[];
   }
   private startLevel(n:number){
-    this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;
+    this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
     this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
@@ -227,7 +227,7 @@ class Game extends Phaser.Scene{
     this.targetX=Phaser.Math.Clamp(this.targetX,18,W-18);
     this.player.x=Phaser.Math.Linear(this.player.x,this.targetX,Math.min(1,dt*13));
     const cfg=LEVELS[this.level-1];
-    if(this.spawned<cfg.quota && this.timeInLevel-this.lastSpawn>cfg.spawn){
+    if(this.cleared<cfg.quota && this.spawned<cfg.quota+this.missed && this.timeInLevel-this.lastSpawn>cfg.spawn){
       if(this.level===5){this.spawnEnemy(W/2,190,2,true);}
       else{const x=this.level===1?55+(this.spawned%5)*69:undefined;
         this.spawnEnemy(x,162,undefined,false);}
@@ -242,8 +242,8 @@ class Game extends Phaser.Scene{
       e.node.x+=e.vx*dt+movement+group;e.node.y+=e.vy*dt;
       if(e.node.x<e.node.width/2+10||e.node.x>W-e.node.width/2-10)e.vx*=-1;
       if(this.level>=2&&!e.boss&&e.phase>5&&Math.random()<.004*this.level)e.vy+=Math.min(12,this.level*3);
-      if(e.node.y>657){e.alive=false;e.node.destroy();this.cleared++;
-        this.integrity=Math.max(0,this.integrity-(e.boss?55:this.level===1?6:11));
+      if(e.node.y>657){e.alive=false;e.node.destroy();this.missed++;
+        this.integrity=Math.max(0,this.integrity-(e.boss?100:this.level===1?6:11));
         this.meter.width=this.integrity*3.5;this.meter.setFillStyle(this.integrity>40?0x6aebb0:0xff7489);
         this.cameras.main.shake(100,.007);this.tone(110,.25,.09,'sawtooth');
         if(this.integrity<=0){this.finish(false);return;}
@@ -266,7 +266,7 @@ class Game extends Phaser.Scene{
     this.drips=this.drips.filter(d=>d.ttl>0);
     const neutralized=this.cleared;
     this.progressLabel.setText(neutralized+' / '+cfg.quota+' INVADERS RESOLVED');
-    if(this.spawned>=cfg.quota&&this.enemies.length===0){this.finish(true);return;}
+    if(this.cleared>=cfg.quota){this.finish(true);return;}
     if(this.level>=3&&this.timeInLevel-this.lastBeat>1.3){this.lastBeat=this.timeInLevel;this.tone(120+(this.level*20),.07,.025,'sine');}
   }
 }
