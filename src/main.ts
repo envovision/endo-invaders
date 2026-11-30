@@ -130,6 +130,57 @@ class Game extends Phaser.Scene{
         duration:1700+i*127,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     }
 
+    // Three softly animated invaders, each with a distinct physical vocabulary:
+    // bacterium drifts, spirochete gently undulates, virus breathes/pulses.
+    // Keep silhouettes at the edges so the title, tagline and CTA stay legible.
+    const addIntroInvader=(x:number,y:number,kind:'bacterium'|'spirochete'|'virus')=>{
+      const actor=this.add.container(x,y);
+      const body=this.add.container(0,0);
+      const children:Phaser.GameObjects.GameObject[]=[];
+      const color=kind==='bacterium'?0x98f5df:kind==='spirochete'?0xffc28c:0xc9a3ff;
+      if(kind==='bacterium'){
+        children.push(this.add.ellipse(0,0,40,26,color,.84).setStrokeStyle(1.7,0xf0ffff,.55));
+        for(let i=0;i<6;i++){
+          const a=i*Math.PI/3;
+          children.push(this.add.circle(Math.cos(a)*23,Math.sin(a)*16,2.4,color,.78));
+        }
+        children.push(this.add.circle(-7,-3,2.8,0x183447),this.add.circle(7,-3,2.8,0x183447));
+      }else if(kind==='spirochete'){
+        for(let i=0;i<8;i++){
+          const yy=(i-3.5)*7.5;
+          children.push(this.add.circle(Math.sin(i*1.1)*9,yy,5.4,color,.86)
+            .setStrokeStyle(1,0xfdf6e8,.3));
+        }
+      }else{
+        children.push(this.add.circle(0,0,17,color,.78).setStrokeStyle(1.8,0xf7eaff,.48));
+        for(let i=0;i<10;i++){
+          const a=i*Math.PI/5;
+          children.push(this.add.circle(Math.cos(a)*24,Math.sin(a)*24,3.8,color,.81));
+        }
+        children.push(this.add.circle(-5,-3,2.4,0x27314b),this.add.circle(5,-3,2.4,0x27314b));
+      }
+      body.add(children);actor.add(body);actor.setAlpha(.76);
+      this.overlay.add(actor);
+      const floatY=kind==='bacterium'?13:kind==='spirochete'?9:7;
+      this.tweens.add({targets:actor,y:y-floatY,x:x+(kind==='bacterium'?9:kind==='spirochete'?-6:4),
+        duration:kind==='bacterium'?4300:kind==='spirochete'?5100:5600,
+        yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+      if(kind==='bacterium'){
+        this.tweens.add({targets:body,angle:{from:-5,to:6},duration:3200,
+          yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+      }else if(kind==='spirochete'){
+        this.tweens.add({targets:body,angle:{from:-12,to:11},scaleX:{from:.93,to:1.07},
+          duration:2550,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+      }else{
+        this.tweens.add({targets:body,scale:{from:.92,to:1.075},angle:{from:-5,to:5},
+          duration:3450,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+      }
+      actor.once(Phaser.GameObjects.Events.DESTROY,()=>this.tweens.killTweensOf(body));
+    };
+    addIntroInvader(55,368,'bacterium');
+    addIntroInvader(336,385,'spirochete');
+    addIntroInvader(319,131,'virus');
+
     const title1=this.text(W/2,226,'ENDO',52,'#efffff').setOrigin(.5);
     const title2=this.text(W/2,280,'INVADERS',46,'#86f4d8').setOrigin(.5);
     const line=this.add.rectangle(W/2,326,82,2,0x82f4db,.72);
