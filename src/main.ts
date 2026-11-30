@@ -562,7 +562,7 @@ class Game extends Phaser.Scene{
     const offsets=[-9,9];
     offsets.forEach((offset,i)=>{
       const obj=this.add.circle(this.player.x+offset,this.player.y-42,this.weapon===1?3.5:5,this.weapon===1?0x9effe1:0xffa4a4);
-      this.shots.push({obj,vx:(i===0?-1:1)*(this.weapon===1?36:24),vy:this.weapon===1?-565:-785,damage:this.weapon===1?.65:2.5});
+      this.shots.push({obj,vx:(i===0?-1:1)*(this.weapon===1?28:18),vy:this.weapon===1?-425:-590,damage:this.weapon===1?.65:2.5});
     });
     this.tone(this.weapon===1?540:170,this.weapon===1?.06:.17,this.weapon===1?.043:.12,this.weapon===1?'triangle':'sawtooth');
     if(this.weapon===2)this.noise(.045,.018);
