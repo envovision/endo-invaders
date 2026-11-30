@@ -130,9 +130,8 @@ class Game extends Phaser.Scene{
         duration:1700+i*127,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     }
 
-    // Three softly animated invaders, each with a distinct physical vocabulary:
-    // bacterium drifts, spirochete gently undulates, virus breathes/pulses.
-    // Keep silhouettes at the edges so the title, tagline and CTA stay legible.
+    // Three species move along distinct short patrol routes, like their in-game
+    // counterparts. Their lanes avoid the headline, slogan and main button.
     const addIntroInvader=(x:number,y:number,kind:'bacterium'|'spirochete'|'virus')=>{
       const actor=this.add.container(x,y);
       const body=this.add.container(0,0);
@@ -161,19 +160,30 @@ class Game extends Phaser.Scene{
       }
       body.add(children);actor.add(body);actor.setAlpha(.76);
       this.overlay.add(actor);
-      const floatY=kind==='bacterium'?13:kind==='spirochete'?9:7;
-      this.tweens.add({targets:actor,y:y-floatY,x:x+(kind==='bacterium'?9:kind==='spirochete'?-6:4),
-        duration:kind==='bacterium'?4300:kind==='spirochete'?5100:5600,
-        yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+      const routes:Record<'bacterium'|'spirochete'|'virus',Array<[number,number]>>={
+        bacterium:[[55,368],[145,350],[103,408],[39,376],[92,334],[55,368]],
+        spirochete:[[336,385],[252,349],[346,327],[281,406],[344,375],[336,385]],
+        virus:[[319,131],[228,110],[128,142],[78,104],[189,86],[319,131]]
+      };
+      const route=routes[kind];let next=1;
+      const patrol=()=>{
+        if(!actor.active)return;
+        const [tx,ty]=route[next];next=(next+1)%route.length;
+        const duration=kind==='bacterium'?1550:kind==='spirochete'?1180:1750;
+        this.tweens.add({targets:actor,x:tx,y:ty,duration,
+          ease:kind==='spirochete'?'Sine.easeInOut':'Sine.easeInOut',
+          onComplete:()=>patrol()});
+      };
+      patrol();
       if(kind==='bacterium'){
-        this.tweens.add({targets:body,angle:{from:-5,to:6},duration:3200,
+        this.tweens.add({targets:body,angle:{from:-13,to:13},duration:1150,
           yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
       }else if(kind==='spirochete'){
-        this.tweens.add({targets:body,angle:{from:-12,to:11},scaleX:{from:.93,to:1.07},
-          duration:2550,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+        this.tweens.add({targets:body,angle:{from:-21,to:21},scaleX:{from:.85,to:1.15},
+          duration:850,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
       }else{
-        this.tweens.add({targets:body,scale:{from:.92,to:1.075},angle:{from:-5,to:5},
-          duration:3450,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+        this.tweens.add({targets:body,scale:{from:.88,to:1.15},angle:{from:-10,to:10},
+          duration:1350,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
       }
       actor.once(Phaser.GameObjects.Events.DESTROY,()=>this.tweens.killTweensOf(body));
     };
