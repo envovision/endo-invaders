@@ -26,6 +26,7 @@ class Game extends Phaser.Scene{
   private buttons:Phaser.GameObjects.Rectangle[]=[];private overlay!:Phaser.GameObjects.Container;
   private teeth:{art:Phaser.GameObjects.Graphics;x:number;intact:boolean}[]=[];
   private introVisuals:Phaser.GameObjects.GameObject[]=[];
+  private outbreakReturn?:Phaser.Time.TimerEvent;
   private keyboard?:{left:Phaser.Input.Keyboard.Key;right:Phaser.Input.Keyboard.Key;one:Phaser.Input.Keyboard.Key;two:Phaser.Input.Keyboard.Key;three:Phaser.Input.Keyboard.Key};
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
   private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
@@ -142,6 +143,7 @@ class Game extends Phaser.Scene{
   private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.soundtrack.setMuted(false);this.soundtrack.preview();}
   private musicTick(){this.soundtrack.tick(this.integrity<45?1:0);}
   private clearOverlay(){
+    if(this.outbreakReturn){this.outbreakReturn.remove(false);this.outbreakReturn=undefined;}
     for(const obj of this.overlay.list)this.tweens.killTweensOf(obj);
     this.overlay.removeAll(true);this.overlay.setVisible(true);
   }
@@ -255,6 +257,58 @@ class Game extends Phaser.Scene{
       this.initAudio();this.soundtrack.setCue('menu');this.menu('select');
     });
     this.soundtrack.setCue('menu');
+  }
+  // Brief animated defeat interstitial; no full level selector over the message.
+  // Return automatically to the cinematic intro, or allow an immediate skip.
+  private outbreakScreen(){
+    this.clearOverlay();
+    const bg=this.add.rectangle(W/2,H/2,W,H,0x081625,1);
+    const halo=this.add.circle(W/2,376,154,0x97466b,.13);
+    const thin=this.add.circle(W/2,376,130,0x9b577c,.04).setStrokeStyle(1,0xef9fba,.20);
+    this.overlay.add([bg,halo,thin]);
+    const heading=this.text(W/2,123,'OUTBREAK',37,'#ffb3c0').setOrigin(.5).setAlpha(0);
+    const first=this.text(W/2,195,'YOU LOST THIS TIME.',21,'#e9f8ff').setOrigin(.5).setAlpha(0);
+    const second=this.text(W/2,230,'NEXT TIME, YOU WIN!',21,'#a4ffe2').setOrigin(.5).setAlpha(0);
+    const score=this.text(W/2,554,'LEVEL '+this.level+'  ·  SCORE '+this.score,16,'#ffc794').setOrigin(.5).setAlpha(0);
+    const back=this.add.rectangle(W/2,658,344,60,0x35d7b4).setStrokeStyle(1,0xc0fff0).setInteractive({useHandCursor:true});
+    const backText=this.text(W/2,658,'BACK TO START',19,'#09242b').setOrigin(.5);
+    const tip=this.text(W/2,723,'RETURNING TO START...',13,'#b5cedb').setOrigin(.5);
+    this.overlay.add([heading,first,second,score,back,backText,tip]);
+    const colors=[0xf2b56c,0x92f6e5,0xd3a0ff,0xfb88ad,0x82c7fc,0xb7e66c];
+    // Small coordinated swarm: swift enough to feel alive, sparse enough to
+    // preserve legibility and the relaxed Gamescape character.
+    for(let i=0;i<9;i++){
+      const originX=24+(i%3)*137;
+      const originY=330+Math.floor(i/3)*68;
+      const color=colors[i%colors.length];
+      const unit=this.add.container(originX,originY);
+      const core=this.add.circle(0,0,i%3===0?11:8,color,.81).setStrokeStyle(1,0xf5ffff,.47);
+      const nodes:Phaser.GameObjects.GameObject[]=[core];
+      if(i%3===0){
+        nodes.push(this.add.ellipse(0,0,23,14,color,.78));
+      }else if(i%3===1){
+        for(let j=0;j<6;j++){const a=j*Math.PI/3;nodes.push(this.add.circle(Math.cos(a)*15,Math.sin(a)*15,2.4,color,.86));}
+      }else{
+        for(let j=0;j<4;j++)nodes.push(this.add.circle(Math.sin(j*1.35)*5,(j-1.5)*7,3,color,.8));
+      }
+      unit.add(nodes);unit.setAlpha(.0);this.overlay.add(unit);
+      const drift=(index:number)=>{
+        if(!unit.active)return;
+        const x=Phaser.Math.Clamp(originX+Math.sin(index*.92+i*.9)*43,21,W-21);
+        const y=Phaser.Math.Clamp(originY+Math.cos(index*.75+i)*25,286,496);
+        this.tweens.add({targets:unit,x,y,angle:Math.sin(index+i)*18,duration:900+(i%3)*190,
+          ease:'Sine.easeInOut',onComplete:()=>drift(index+1)});
+      };
+      this.tweens.add({targets:unit,alpha:.84,duration:400,delay:260+i*90,onComplete:()=>drift(1)});
+    }
+    this.tweens.add({targets:heading,alpha:1,duration:520});
+    this.tweens.add({targets:first,alpha:1,duration:480,delay:550});
+    this.tweens.add({targets:second,alpha:1,duration:520,delay:1250});
+    this.tweens.add({targets:score,alpha:1,duration:440,delay:1650});
+    this.tweens.add({targets:halo,scale:1.13,alpha:.22,duration:1600,yoyo:true,repeat:-1});
+    back.on('pointerdown',()=>this.introScreen());
+    this.outbreakReturn=this.time.delayedCall(5600,()=>this.introScreen());
+    this.soundtrack.setCue('lose');
   }
   // Focused level select and compact transition screens, with no overlapping slogans.
   private menu(mode:'select'|'win'|'lose'|'complete'){
@@ -473,7 +527,7 @@ class Game extends Phaser.Scene{
     if(success){this.saveData.unlocked=Math.max(this.saveData.unlocked,Math.min(5,this.level+1));
       [740,920,1120].forEach((v,i)=>this.time.delayedCall(i*145,()=>this.tone(v,.26,.10)));
     }else{this.tone(120,.6,.11,'sawtooth');this.noise(.45,.09);}
-    this.persist();this.menu(success?(this.level===5?'complete':'win'):'lose');
+    this.persist();if(success)this.menu(this.level===5?'complete':'win');else this.outbreakScreen();
   }
   update(_time:number,delta:number){
     if(this.started){const danger=this.integrity<44||this.level===5;
