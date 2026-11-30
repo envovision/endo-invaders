@@ -33,6 +33,8 @@ class Game extends Phaser.Scene{
   private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
   private hitsInRow=0;private lastKillTime=0;private aggression=0;private groupSerial=0;private lastVolley=0;
   private bossDeathPending=false;
+  private bossDefeated=false;private escortKills=0;private escortSpawned=0;
+  private readonly escortTarget=8;
   // Auto-fire is active while the player is actually steering, not when left unattended.
   private lastPlayerActivity=-10000;
   private audio?:AudioContext;private muted=false;private soundtrack=new MusicDirector();
@@ -44,7 +46,14 @@ class Game extends Phaser.Scene{
   create(){
     this.cameras.main.setBackgroundColor('#07101f');
     for(let i=0;i<75;i++)this.add.circle(Math.random()*W,Math.random()*H,Math.random()*1.5+.4,0x44658c,Math.random()*.45+.1);
-    this.text(W/2,24,'ENDO INVADERS',25,'#9bffe6').setOrigin(.5);
+    const homeTitle=this.text(W/2,24,'ENDO INVADERS',25,'#9bffe6').setOrigin(.5)
+      .setInteractive({useHandCursor:true});
+    homeTitle.on('pointerdown',()=>{
+      if(!this.started||this.ended)return;
+      // Leave an unfinished round without recording it as a result.
+      this.started=false;this.ended=true;this.bossDeathPending=false;
+      this.clearWorld();this.menu('select');
+    });
     this.text(W/2,50,'A GAMESCAPE · BY ENVOVISION',13,'#c7e9ef').setOrigin(.5);
     this.scoreLabel=this.text(16,78,'SCORE 00000',14);
     this.header=this.text(W-16,78,'LEVEL 1/5',14).setOrigin(1,0);
@@ -91,6 +100,21 @@ class Game extends Phaser.Scene{
     }
   }
   private strikeTooth(x:number,boss:boolean){
+    if(boss){
+      // Full dramatic breach: the complete row breaks apart before OUTBREAK.
+      for(const tooth of this.teeth){
+        if(!tooth.intact)continue;
+        tooth.intact=false;
+        for(let i=0;i<4;i++)this.bossFragment(tooth.x+Phaser.Math.Between(-9,9),
+          555+Phaser.Math.Between(-8,8),i%2===0?0xf9f8ef:0x9fe5e5,true);
+        this.tweens.add({targets:tooth.art,y:25+Math.random()*18,
+          x:Phaser.Math.Between(-22,22),angle:Phaser.Math.Between(-45,45),
+          alpha:0,duration:450+Math.random()*300,ease:'Cubic.easeIn',
+          onComplete:()=>tooth.art.setVisible(false)});
+      }
+      this.cameras.main.shake(420,.015);
+      return;
+    }
     let target:typeof this.teeth[number]|undefined;
     let distance=Infinity;
     for(const tooth of this.teeth){
@@ -103,12 +127,7 @@ class Game extends Phaser.Scene{
     const art=target.art;
     this.tweens.add({targets:art,alpha:0,y:art.y+13,angle:Phaser.Math.Between(-15,15),
       duration:450,ease:'Sine.easeIn',onComplete:()=>art.setVisible(false)});
-    if(boss){
-      // A boss breach still destroys the entire defense.
-      for(const tooth of this.teeth)if(tooth.intact){
-        tooth.intact=false;tooth.art.setVisible(false);
-      }
-    }
+
   }
   private drawWeapon(){
     const g=this.pen;g.clear();
@@ -365,10 +384,10 @@ class Game extends Phaser.Scene{
   }
   private startLevel(n:number){
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
-    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.lastPlayerActivity=-10000;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
+    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.lastPlayerActivity=-10000;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
-    this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
+    this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText(n===5?'BOSS + '+this.escortTarget+' INVADERS':'0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
     this.switchWeapon(1);this.lastPlayerActivity=-10000;this.tone(730,.25,.085);this.soundtrack.setCue('intro');
   }
   private switchWeapon(n:number){
@@ -411,7 +430,7 @@ class Game extends Phaser.Scene{
     const node=this.add.container(px,y,parts);
     const healthBar=boss?this.add.graphics():undefined;
     if(healthBar){node.add(healthBar);this.drawBossHealth(healthBar,1);}
-    const hp=boss?40:[2.2,3.8,4.4,2.4,4.8,5.1][k];
+    const hp=boss?76:[2.2,3.8,4.4,2.4,4.8,5.1][k];
     const initialMode=this.level===1?'formation':this.level>=3&&group>=0?'swarm':'formation';
     this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?8:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
       alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar,bossCore,bossSpikes:boss?bossSpikes:undefined,damageStage:0});
@@ -511,14 +530,16 @@ class Game extends Phaser.Scene{
       }else if(e.mode==='dive'||e.mode==='rage'){
         forceX+=(e.targetX-e.node.x)*(e.mode==='rage'?1.1:.7);
       }else if(e.mode==='orbit'){
-        forceX+=(W/2+Math.sin(now*.88)*67-e.node.x)*.65;
+        // Broad patrol with occasional short bursts and clear changes of course.
+        const target=W/2+Math.sin(now*.72)*102+Math.sin(now*1.95)*22;
+        forceX+=(target-e.node.x)*1.15;
       }else{
         forceX+=Math.sin(now*.88+e.group*.65)*26;
       }
       // Even the Classics react to approaching projectiles. Predict the
       // shot's path (shots travel upward), then make a small evasive move.
       // Avoidance is imperfect: aiming and moving still reward the player.
-      if(!e.boss&&e.mode!=='rage'){
+      if(e.mode!=='rage'){
         let nearby=0;
         for(const shot of this.shots){
           const distanceY=shot.obj.y-e.node.y;
@@ -526,26 +547,36 @@ class Game extends Phaser.Scene{
           const timeToReach=distanceY/Math.max(1,-shot.vy);
           const predictedX=shot.obj.x+shot.vx*timeToReach;
           const dx=e.node.x-predictedX;
-          const threshold=this.level===1?28:37;
+          const threshold=e.boss?78:this.level===1?28:37;
           if(Math.abs(dx)>=threshold)continue;
           nearby++;
-          const dodge=this.level===1?46:50+this.level*13+this.aggression*1.8;
+          const dodge=e.boss?185:this.level===1?46:50+this.level*13+this.aggression*1.8;
           // Consistent separation avoids oscillation when two shots flank the target.
           const side=dx===0?(e.turn>=0?1:-1):(dx<0?-1:1);
           forceX+=side*dodge*(1-Math.abs(dx)/threshold)*Math.min(1,distanceY/28);
         }
       }
       const speed=(cfg.speed+e.kind*3)*(1+Math.min(.32,e.rage*.055)+Math.min(.16,this.aggression*.018));
-      e.node.x+=Phaser.Math.Clamp(e.vx+forceX,-speed*2.1,speed*2.1)*dt;
+      const burst=e.boss&&Math.sin(now*.68)>0.65?2.45:1;
+      const maxX=e.boss?92*burst:speed*2.1;
+      e.node.x+=Phaser.Math.Clamp((e.boss?0:e.vx)+forceX,-maxX,maxX)*dt;
       const dive=e.mode==='dive'||e.mode==='rage';
       if(e.boss){
-        // Boss stays in the fighting arena rather than running out the clock.
-        e.node.y=282+Math.sin(now*.66)*47;
+        // Flee upward from time to time; later make a dangerous charge at
+        // the molars. A successful breach removes the entire defense.
+        const charge=now>64&&((now-64)%40)<5;
+        if(charge)e.node.y+=92*dt;
+        else {
+          const flee=(now%17)>11&&(now%17)<15;
+          const destination=flee?183:283+Math.sin(now*.58)*43;
+          e.node.y=Phaser.Math.Linear(e.node.y,destination,Math.min(1,dt*(flee?2.2:1.6)));
+        }
       }else e.node.y+=cfg.speed*(e.kind===3?1.18:.8)*(dive?1.45:1)*(1+Math.min(.2,e.rage*.045))*dt;
       if(e.kind===3)e.node.angle=Math.sin(now*2+e.phase)*26;
       else if(e.kind===5)e.node.angle=Math.sin(now*1.4+e.phase)*10;
-      if(e.node.x<27){e.node.x=27;e.vx=Math.abs(e.vx);}
-      if(e.node.x>W-27){e.node.x=W-27;e.vx=-Math.abs(e.vx);}
+      const edge=e.boss?54:27;
+      if(e.node.x<edge){e.node.x=edge;e.vx=Math.abs(e.vx);}
+      if(e.node.x>W-edge){e.node.x=W-edge;e.vx=-Math.abs(e.vx);}
     }
   }
   private shoot(time:number){
@@ -611,12 +642,12 @@ class Game extends Phaser.Scene{
       // A deliberately visible fragmentation finale before the result overlay.
       for(let i=0;i<32;i++)this.bossFragment(x+Phaser.Math.Between(-38,38),
         y+Phaser.Math.Between(-35,35),i%4===0?0xffc2dc:COLORS[e.kind],true);
+      this.bossDefeated=true;
       this.bossDeathPending=true;
-      this.time.delayedCall(850,()=>{
-        if(this.bossDeathPending){this.bossDeathPending=false;this.finish(true);}
-      });
+      this.time.delayedCall(850,()=>{this.bossDeathPending=false;});
     }
     e.node.destroy();this.cleared++;
+    if(this.level===5&&!e.boss)this.escortKills++;
     this.score+=e.boss?1500:Math.round((e.kind+1)*25);
     if(this.timeInLevel-this.lastKillTime<2.1)this.hitsInRow++;else this.hitsInRow=1;
     this.lastKillTime=this.timeInLevel;
@@ -667,12 +698,21 @@ class Game extends Phaser.Scene{
     const cfg=LEVELS[this.level-1];
     this.aggression=Math.max(0,this.aggression-dt*.24);
     if(this.level===5){
-      if(this.spawned===0&&this.timeInLevel>1){this.spawnEnemy(W/2,182,2,true);this.spawned=1;}
-      // Boss periodically summons small escorts; only the boss counts toward victory.
-      if(this.spawned===1&&this.timeInLevel-this.lastVolley>12){
+      if(this.spawned===0&&this.timeInLevel>1){
+        this.spawnEnemy(W/2,182,2,true);this.spawned=1;
+      }
+      // Eight escorts must actually be neutralized, even after the boss dies.
+      // Missed escorts are replaced, but each breach costs defense integrity.
+      if(this.spawned===1&&this.escortKills<this.escortTarget&&
+         this.timeInLevel-this.lastVolley>7){
         const escorts=this.enemies.filter(e=>e.alive&&!e.boss).length;
-        if(escorts<3){const gid=this.groupSerial++;
-          for(let i=0;i<2;i++)this.spawnEnemy(115+i*130,176,i===1?3:4,false,true,gid);}
+        if(escorts<4){
+          const gid=this.groupSerial++;
+          const count=Math.min(2,4-escorts);
+          for(let i=0;i<count;i++)
+            this.spawnEnemy(109+i*165,168,i===1?3:4,false,true,gid);
+          this.escortSpawned+=count;
+        }
         this.lastVolley=this.timeInLevel;
       }
     }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.level===1&&this.spawned===0?.55:cfg.spawn*3.5)){
@@ -688,12 +728,20 @@ class Game extends Phaser.Scene{
         this.integrity=Math.max(0,this.integrity-(e.boss?100:Math.ceil(100/12)));
         this.meter.width=this.integrity*3.5;this.meter.setFillStyle(this.integrity>40?0x6aebb0:0xff7489);
         this.cameras.main.shake(100,.007);this.tone(110,.25,.09,'sawtooth');
+        if(e.boss){
+          // Give the tooth-shattering effect time to play before OUTBREAK.
+          this.bossDeathPending=true;
+          this.time.delayedCall(780,()=>{
+            if(this.bossDeathPending){this.bossDeathPending=false;this.finish(false);}
+          });
+          return;
+        }
         if(this.integrity<=0){this.finish(false);return;}
       }
     }
     for(const s of this.shots){
       s.obj.y+=s.vy*dt;s.obj.x+=s.vx*dt;
-      if(s.obj.y<152||s.obj.x<-8||s.obj.x>W+8){s.obj.destroy();continue;}
+      if(s.obj.y<112||s.obj.x<-8||s.obj.x>W+8){s.obj.destroy();continue;}
       for(const e of this.enemies){if(!e.alive)continue;
         if(Phaser.Math.Distance.Between(s.obj.x,s.obj.y,e.node.x,e.node.y)<(e.boss?54:19)){
           this.hit(e,s.damage);s.obj.destroy();break;
@@ -706,8 +754,15 @@ class Game extends Phaser.Scene{
     this.shots=this.shots.filter(s=>s.obj.active);
     this.particles=this.particles.filter(p=>p.ttl>0);
     const neutralized=this.cleared;
-    this.progressLabel.setText(neutralized+' / '+cfg.quota+' INVADERS RESOLVED');
-    if((this.level===5&&!this.enemies.some(e=>e.alive&&e.boss)&&this.spawned>0)||(this.level<5&&this.cleared>=cfg.quota)){this.finish(true);return;}
+    if(this.level===5){
+      this.progressLabel.setText((this.bossDefeated?'BOSS DEFEATED':'BOSS ACTIVE')+
+        ' · '+this.escortKills+'/'+this.escortTarget+' INVADERS');
+      if(this.bossDefeated&&this.escortKills>=this.escortTarget&&
+         !this.enemies.some(e=>e.alive)){this.finish(true);return;}
+    }else{
+      this.progressLabel.setText(neutralized+' / '+cfg.quota+' INVADERS RESOLVED');
+      if(this.cleared>=cfg.quota){this.finish(true);return;}
+    }
     if(this.level>=3&&this.timeInLevel-this.lastBeat>1.3){this.lastBeat=this.timeInLevel;this.tone(120+(this.level*20),.07,.025,'sine');}
   }
 }
