@@ -6,11 +6,11 @@ import {GlassSlime} from './glassSlime';
 const W=390, H=780;
 const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff,0x82c7fc,0xfb88ad,0xb7e66c];
 const LEVELS=[
- {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:15,spawn:1.2,speed:38,integrity:100},
- {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:23,spawn:.72,speed:51,integrity:100},
- {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:28,spawn:.56,speed:55,integrity:100},
- {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:32,spawn:.44,speed:65,integrity:100},
- {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:42,integrity:100}
+ {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:15,spawn:1.35,speed:28,integrity:100},
+ {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:23,spawn:.90,speed:38,integrity:100},
+ {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:28,spawn:.73,speed:43,integrity:100},
+ {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:32,spawn:.63,speed:51,integrity:100},
+ {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:34,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
 type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number};
@@ -169,21 +169,21 @@ class Game extends Phaser.Scene{
       const patrol=()=>{
         if(!actor.active)return;
         const [tx,ty]=route[next];next=(next+1)%route.length;
-        const duration=kind==='bacterium'?1550:kind==='spirochete'?1180:1750;
+        const duration=kind==='bacterium'?2800:kind==='spirochete'?2350:3200;
         this.tweens.add({targets:actor,x:tx,y:ty,duration,
           ease:kind==='spirochete'?'Sine.easeInOut':'Sine.easeInOut',
           onComplete:()=>patrol()});
       };
       patrol();
       if(kind==='bacterium'){
-        this.tweens.add({targets:body,angle:{from:-13,to:13},duration:1150,
+        this.tweens.add({targets:body,angle:{from:-10,to:10},duration:2300,
           yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
       }else if(kind==='spirochete'){
-        this.tweens.add({targets:body,angle:{from:-21,to:21},scaleX:{from:.85,to:1.15},
-          duration:850,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+        this.tweens.add({targets:body,angle:{from:-16,to:16},scaleX:{from:.90,to:1.10},
+          duration:1800,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
       }else{
-        this.tweens.add({targets:body,scale:{from:.88,to:1.15},angle:{from:-10,to:10},
-          duration:1350,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+        this.tweens.add({targets:body,scale:{from:.93,to:1.08},angle:{from:-8,to:8},
+          duration:2650,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
       }
       actor.once(Phaser.GameObjects.Events.DESTROY,()=>this.tweens.killTweensOf(body));
     };
@@ -334,13 +334,13 @@ class Game extends Phaser.Scene{
       if(e.decision<=0){
         const pressure=Math.min(1,this.aggression/10);
         if(this.level>=2&&!e.boss){
-          const chance=.12+this.level*.11+pressure*.17;
+          const chance=.09+this.level*.075+pressure*.09;
           if(Math.random()<chance)e.mode=Math.random()<.57?'dive':'swarm';
           else if(e.mode!=='rage')e.mode='formation';
         }
         if(e.boss)e.mode=this.integrity<55?'rage':'orbit';
         e.targetX=Phaser.Math.Clamp(this.player.x+(Math.random()-.5)*140,32,W-32);
-        e.decision=.65+Math.random()*(this.level===1?2:1.25);
+        e.decision=1.15+Math.random()*(this.level===1?2.5:1.8);
       }
       const mates=groups.get(e.group)||[];
       let forceX=0;
@@ -349,13 +349,13 @@ class Game extends Phaser.Scene{
         for(const m of mates){if(m===e||!m.alive)continue;const d=e.node.x-m.node.x;sumX+=m.node.x;neighbors++;
           if(Math.abs(d)<35)separation+=(d>=0?1:-1)*(35-Math.abs(d))*1.6;}
         if(neighbors)forceX+=(sumX/neighbors-e.node.x)*.47+separation;
-        forceX+=Math.sin(now*2+e.group)*38;
+        forceX+=Math.sin(now*1.35+e.group)*29;
       }else if(e.mode==='dive'||e.mode==='rage'){
         forceX+=(e.targetX-e.node.x)*(e.mode==='rage'?1.1:.7);
       }else if(e.mode==='orbit'){
-        forceX+=(W/2+Math.sin(now*1.6)*112-e.node.x)*.45;
+        forceX+=(W/2+Math.sin(now*1.05)*99-e.node.x)*.45;
       }else{
-        forceX+=Math.sin(now*1.3+e.group*.65)*29;
+        forceX+=Math.sin(now*.88+e.group*.65)*26;
       }
       // Shot avoidance only from level 2, increasingly responsive at high levels.
       if(this.level>=2&&e.mode!=='rage'){
@@ -363,16 +363,16 @@ class Game extends Phaser.Scene{
         for(const shot of this.shots){
           const dx=e.node.x-shot.obj.x,dy=e.node.y-shot.obj.y;
           if(dy<135&&dy>0&&Math.abs(dx)<32&&nearby++<3){
-            forceX+=(dx<0?-1:1)*(this.level*36+this.aggression*4)*(1-Math.abs(dx)/40);
+            forceX+=(dx<0?-1:1)*(this.level*26+this.aggression*2.7)*(1-Math.abs(dx)/40);
           }
         }
       }
-      const speed=(cfg.speed+e.kind*5)*(1+Math.min(.5,e.rage*.08)+Math.min(.24,this.aggression*.025));
-      e.node.x+=Phaser.Math.Clamp(e.vx+forceX,-speed*2.7,speed*2.7)*dt;
+      const speed=(cfg.speed+e.kind*3)*(1+Math.min(.32,e.rage*.055)+Math.min(.16,this.aggression*.018));
+      e.node.x+=Phaser.Math.Clamp(e.vx+forceX,-speed*2.1,speed*2.1)*dt;
       const dive=e.mode==='dive'||e.mode==='rage';
-      e.node.y+=(e.boss?19:cfg.speed*(e.kind===3?1.18:.8))*(dive?1.8:1)*(1+Math.min(.3,e.rage*.06))*dt;
-      if(e.kind===3)e.node.angle=Math.sin(now*3+e.phase)*32;
-      else if(e.kind===5)e.node.angle=Math.sin(now*2+e.phase)*12;
+      e.node.y+=(e.boss?19:cfg.speed*(e.kind===3?1.18:.8))*(dive?1.45:1)*(1+Math.min(.2,e.rage*.045))*dt;
+      if(e.kind===3)e.node.angle=Math.sin(now*2+e.phase)*26;
+      else if(e.kind===5)e.node.angle=Math.sin(now*1.4+e.phase)*10;
       if(e.node.x<27){e.node.x=27;e.vx=Math.abs(e.vx);}
       if(e.node.x>W-27){e.node.x=W-27;e.vx=-Math.abs(e.vx);}
     }
@@ -460,7 +460,7 @@ class Game extends Phaser.Scene{
           for(let i=0;i<3;i++)this.spawnEnemy(115+i*80,176,i===1?3:4,false,true,gid);}
         this.lastVolley=this.timeInLevel;
       }
-    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>cfg.spawn*(this.level===1?3.5:3.0)){
+    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>cfg.spawn*(this.level===1?3.5:3.5)){
       this.spawnGroup();
     }
     this.shoot(this.clock);
