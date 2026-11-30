@@ -113,45 +113,44 @@ class Game extends Phaser.Scene{
   // A separate cinematic attract screen: no level cards or gameplay HUD competing for attention.
   private introScreen(){
     this.started=false;this.ended=false;this.clearOverlay();
-    const base=this.add.rectangle(W/2,H/2,W,H,0x07121f,1);
-    const glow=this.add.circle(W/2,360,144,0x1d7f91,.20);
-    const orb=this.add.circle(W/2,340,104,0x2a8799,.10).setStrokeStyle(2,0x60dbd3,.37);
-    this.overlay.add([base,glow,orb]);
-    const microbes=[
-      {x:116,y:320,r:28,color:0x9bf2df,phase:0},
-      {x:281,y:392,r:34,color:0xffc184,phase:150},
-      {x:225,y:272,r:16,color:0xdbadff,phase:240},
-      {x:92,y:445,r:13,color:0x77bfff,phase:340}
-    ];
-    microbes.forEach((m,i)=>{
-      const group=this.add.container(m.x,m.y);
-      const halo=this.add.circle(0,0,m.r+8,m.color,.09).setStrokeStyle(2,m.color,.55);
-      const core=this.add.circle(0,0,m.r,m.color,.86).setStrokeStyle(2,0xf5ffff,.6);
-      const spots=[this.add.circle(-m.r*.32,-3,Math.max(3,m.r*.12),0x15344a),
-        this.add.circle(m.r*.28,-3,Math.max(3,m.r*.12),0x15344a)];
-      const legs:Phaser.GameObjects.GameObject[]=[];
-      for(let j=0;j<7;j++){
-        const a=Math.PI*2*j/7;
-        legs.push(this.add.circle(Math.cos(a)*(m.r+7),Math.sin(a)*(m.r+7),Math.max(3,m.r*.17),m.color,.88));
-      }
-      group.add([halo,core,...legs,...spots]);this.overlay.add(group);
-      this.tweens.add({targets:group,y:m.y-18-Math.random()*12,x:m.x+(i%2?13:-13),angle:i%2?16:-16,
-        duration:1900+i*310,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});
-    });
-    const eyebrow=this.text(W/2,107,'A LITTLE ARCADE ADVENTURE',12,'#b1e6e5').setOrigin(.5);
-    const brand=this.text(W/2,174,'ENDO',44,'#eafffa').setOrigin(.5);
-    const brand2=this.text(W/2,222,'INVADERS',43,'#7bf3d8').setOrigin(.5);
-    const byline=this.text(W/2,261,'BY ENVOVISION',12,'#b6d2e7').setOrigin(.5);
-    const slogan=this.text(W/2,502,"They don't play by the rules.",17,'#ecfaff').setOrigin(.5);
-    const question=this.text(W/2,535,'Do you?',27,'#ffc386').setOrigin(.5);
-    this.overlay.add([eyebrow,brand,brand2,byline,slogan,question]);
-    const panel=this.add.rectangle(W/2,637,305,63,0x35d5b3).setInteractive({useHandCursor:true});
-    const label=this.text(W/2,637,'TAP TO START',20,'#062b31').setOrigin(.5);
-    this.overlay.add([panel,label]);
-    const hint=this.text(W/2,711,'CHOOSE YOUR LEVEL NEXT',12,'#b9d1e2').setOrigin(.5);
-    this.overlay.add(hint);
-    this.tweens.add({targets:question,scale:1.08,duration:1500,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});
-    this.tweens.add({targets:glow,alpha:{from:.13,to:.28},scale:1.12,duration:2450,repeat:-1,yoyo:true});
+    const bg=this.add.rectangle(W/2,H/2,W,H,0x07121d,1);
+    const softGlow=this.add.circle(W/2,360,155,0x267d86,.10);
+    const ring1=this.add.circle(W/2,367,125,0x206c82,.035).setStrokeStyle(1,0x61d0cb,.24);
+    const ring2=this.add.circle(W/2,367,178,0x206c82,.025).setStrokeStyle(1,0x61d0cb,.13);
+    this.overlay.add([bg,softGlow,ring1,ring2]);
+
+    // Quiet cinematic movement; the copy, not a row of cartoon enemies, is the focus.
+    for(let i=0;i<17;i++){
+      const angle=Math.PI*2*i/17;
+      const radius=95+(i%5)*27;
+      const dot=this.add.circle(W/2+Math.cos(angle)*radius,370+Math.sin(angle)*radius*.95,
+        i%4===0?2.3:1.25,i%3===0?0xf9bd93:0x82e8d9,.25+i%3*.1);
+      this.overlay.add(dot);
+      this.tweens.add({targets:dot,alpha:{from:.15,to:.6},scale:{from:.75,to:1.4},
+        duration:1700+i*127,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    }
+
+    const title1=this.text(W/2,226,'ENDO',52,'#efffff').setOrigin(.5);
+    const title2=this.text(W/2,280,'INVADERS',46,'#86f4d8').setOrigin(.5);
+    const line=this.add.rectangle(W/2,326,82,2,0x82f4db,.72);
+    const slogan=this.text(W/2,438,"THEY DON'T PLAY BY THE RULES.",17,'#e5f7fb').setOrigin(.5);
+    const question=this.text(W/2,483,'DO YOU?',32,'#ffc58a').setOrigin(.5);
+    const earIcon=this.text(72,582,'◉',16,'#a4e7df').setOrigin(.5);
+    const earphones=this.text(W/2+9,582,'USE EARPHONES FOR BEST EFFECTS',13,'#c6e1e9').setOrigin(.5);
+    const panel=this.add.rectangle(W/2,660,296,62,0x49d8b8).setStrokeStyle(1,0xc0fff0).setInteractive({useHandCursor:true});
+    const label=this.text(W/2,660,'TAP TO ENTER',20,'#09242b').setOrigin(.5);
+    this.overlay.add([title1,title2,line,slogan,question,earIcon,earphones,panel,label]);
+    title1.setAlpha(0);title2.setAlpha(0);line.setAlpha(0);slogan.setAlpha(0);question.setAlpha(0);
+    earIcon.setAlpha(0);earphones.setAlpha(0);panel.setAlpha(0);label.setAlpha(0);
+    this.tweens.add({targets:[title1,title2],alpha:1,y:'-=7',duration:850,delay:170,ease:'Sine.easeOut'});
+    this.tweens.add({targets:line,alpha:.8,scaleX:1.55,duration:800,delay:710,ease:'Sine.easeOut'});
+    this.tweens.add({targets:slogan,alpha:1,duration:750,delay:950});
+    this.tweens.add({targets:question,alpha:1,y:'-=9',duration:690,delay:1800,ease:'Sine.easeOut',
+      onComplete:()=>{if(question.active)this.tweens.add({targets:question,scale:1.055,duration:1700,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});}});
+    this.tweens.add({targets:[earIcon,earphones],alpha:1,duration:750,delay:2350});
+    this.tweens.add({targets:[panel,label],alpha:1,duration:660,delay:2550});
+    this.tweens.add({targets:ring1,scale:1.11,alpha:.55,duration:3400,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:softGlow,scale:1.13,alpha:.18,duration:2800,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     panel.on('pointerdown',()=>{
       this.initAudio();this.soundtrack.setCue('menu');this.menu('select');
     });
