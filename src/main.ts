@@ -233,7 +233,9 @@ class Game extends Phaser.Scene{
     this.persist();this.menu(success?(this.level===5?'complete':'win'):'lose');
   }
   update(_time:number,delta:number){
-    this.soundtrack.setCue(this.started&&(this.integrity<44||this.level===5)?'danger':this.started?'play':this.ended?(this.integrity<=0?'lose':'win'):'menu');
+    if(this.started){const danger=this.integrity<44||this.level===5;
+      if(danger&&this.soundtrack.currentCue!=='danger')this.soundtrack.setCue('danger');
+      else if(!danger&&this.soundtrack.currentCue==='danger')this.soundtrack.setCue('play');}
     this.musicTick();
     if(!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
