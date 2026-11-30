@@ -13,7 +13,7 @@ const LEVELS=[
  {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:31,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
-type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number};
+type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number;healthBar?:Phaser.GameObjects.Graphics};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
 type Save={unlocked:number;bests:number[];lasts:number[];total:number};
@@ -399,10 +399,19 @@ class Game extends Phaser.Scene{
     }
     parts.push(this.add.circle(-5,-3,boss?6:2.6,0x13263e),this.add.circle(5,-3,boss?6:2.6,0x13263e));
     const node=this.add.container(px,y,parts);
-    const hp=boss?85:[2.2,3.8,4.4,2.4,4.8,5.1][k];
+    const healthBar=boss?this.add.graphics():undefined;
+    if(healthBar){node.add(healthBar);this.drawBossHealth(healthBar,1);}
+    const hp=boss?30:[2.2,3.8,4.4,2.4,4.8,5.1][k];
     const initialMode=this.level===1?'formation':this.level>=3&&group>=0?'swarm':'formation';
-    this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?22:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
-      alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y});
+    this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?8:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
+      alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar});
+  }
+  private drawBossHealth(g:Phaser.GameObjects.Graphics,ratio:number){
+    g.clear();
+    g.fillStyle(0x10263a,.91);g.fillRoundedRect(-49,-65,98,11,4);
+    g.fillStyle(ratio>.35?0x85e8d0:0xff9a91,1);
+    g.fillRoundedRect(-47,-63,Math.max(1,94*Math.max(0,ratio)),7,3);
+    g.lineStyle(1,0xe2fff9,.6);g.strokeRoundedRect(-49,-65,98,11,4);
   }
   private spawnGroup(){
     const cfg=LEVELS[this.level-1];
@@ -435,7 +444,7 @@ class Game extends Phaser.Scene{
           if(Math.random()<chance)e.mode=Math.random()<.57?'dive':'swarm';
           else if(e.mode!=='rage')e.mode='formation';
         }
-        if(e.boss)e.mode=this.integrity<55?'rage':'orbit';
+        if(e.boss)e.mode=this.integrity<30?'rage':'orbit';
         e.targetX=Phaser.Math.Clamp(this.player.x+(Math.random()-.5)*140,32,W-32);
         e.decision=1.15+Math.random()*(this.level===1?2.5:1.8);
       }
@@ -467,7 +476,7 @@ class Game extends Phaser.Scene{
       const speed=(cfg.speed+e.kind*3)*(1+Math.min(.32,e.rage*.055)+Math.min(.16,this.aggression*.018));
       e.node.x+=Phaser.Math.Clamp(e.vx+forceX,-speed*2.1,speed*2.1)*dt;
       const dive=e.mode==='dive'||e.mode==='rage';
-      e.node.y+=(e.boss?19:cfg.speed*(e.kind===3?1.18:.8))*(dive?1.45:1)*(1+Math.min(.2,e.rage*.045))*dt;
+      e.node.y+=(e.boss?8.5:cfg.speed*(e.kind===3?1.18:.8))*(dive?1.45:1)*(1+Math.min(.2,e.rage*.045))*dt;
       if(e.kind===3)e.node.angle=Math.sin(now*2+e.phase)*26;
       else if(e.kind===5)e.node.angle=Math.sin(now*1.4+e.phase)*10;
       if(e.node.x<27){e.node.x=27;e.vx=Math.abs(e.vx);}
@@ -510,7 +519,8 @@ class Game extends Phaser.Scene{
   }
   private hit(e:Enemy,damage:number){
     if(!e.alive)return;e.hp-=damage;
-    if(e.hp>0){if(this.level>=4){e.rage=Math.min(5,e.rage+1);e.mode='rage';e.decision=1.1;e.targetX=this.player.x;}e.node.setAlpha(.38+e.hp/e.max*.62);e.node.setScale(1.13);
+    if(e.boss&&e.healthBar)this.drawBossHealth(e.healthBar,Math.max(0,e.hp/e.max));
+    if(e.hp>0){if(this.level>=4&&!e.boss){e.rage=Math.min(5,e.rage+1);e.mode='rage';e.decision=1.1;e.targetX=this.player.x;}e.node.setAlpha(e.boss?.86:.38+e.hp/e.max*.62);e.node.setScale(e.boss?1.055:1.13);
       this.time.delayedCall(75,()=>{if(e.alive)e.node.setScale(1)});return;}
     e.alive=false;const x=e.node.x,y=e.node.y;this.splash(x,y,COLORS[e.kind],e.boss);
     e.node.destroy();this.cleared++;this.score+=e.boss?1500:Math.round((e.kind+1)*25);
@@ -577,7 +587,7 @@ class Game extends Phaser.Scene{
       s.obj.y+=s.vy*dt;s.obj.x+=s.vx*dt;
       if(s.obj.y<152||s.obj.x<-8||s.obj.x>W+8){s.obj.destroy();continue;}
       for(const e of this.enemies){if(!e.alive)continue;
-        if(Phaser.Math.Distance.Between(s.obj.x,s.obj.y,e.node.x,e.node.y)<(e.boss?42:19)){
+        if(Phaser.Math.Distance.Between(s.obj.x,s.obj.y,e.node.x,e.node.y)<(e.boss?54:19)){
           this.hit(e,s.damage);s.obj.destroy();break;
         }
       }
