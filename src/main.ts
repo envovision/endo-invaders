@@ -6,11 +6,11 @@ import {GlassSlime} from './glassSlime';
 const W=390, H=780;
 const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff,0x82c7fc,0xfb88ad,0xb7e66c];
 const LEVELS=[
- {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:15,spawn:1.35,speed:28,integrity:100},
- {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:23,spawn:.90,speed:38,integrity:100},
- {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:28,spawn:.73,speed:43,integrity:100},
- {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:32,spawn:.63,speed:51,integrity:100},
- {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:34,integrity:100}
+ {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:15,spawn:1.45,speed:25,integrity:100},
+ {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:23,spawn:.96,speed:35,integrity:100},
+ {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:28,spawn:.79,speed:39,integrity:100},
+ {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:32,spawn:.70,speed:46,integrity:100},
+ {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:31,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
 type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number};
@@ -24,6 +24,7 @@ class Game extends Phaser.Scene{
   private header!:Phaser.GameObjects.Text;private meter!:Phaser.GameObjects.Rectangle;private progressLabel!:Phaser.GameObjects.Text;
   private weaponLabel!:Phaser.GameObjects.Text;private soundLabel!:Phaser.GameObjects.Text;
   private buttons:Phaser.GameObjects.Rectangle[]=[];private overlay!:Phaser.GameObjects.Container;
+  private teeth:{art:Phaser.GameObjects.Graphics;x:number;intact:boolean}[]=[];
   private introVisuals:Phaser.GameObjects.GameObject[]=[];
   private keyboard?:{left:Phaser.Input.Keyboard.Key;right:Phaser.Input.Keyboard.Key;one:Phaser.Input.Keyboard.Key;two:Phaser.Input.Keyboard.Key;three:Phaser.Input.Keyboard.Key};
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
@@ -40,7 +41,7 @@ class Game extends Phaser.Scene{
     this.cameras.main.setBackgroundColor('#07101f');
     for(let i=0;i<75;i++)this.add.circle(Math.random()*W,Math.random()*H,Math.random()*1.5+.4,0x44658c,Math.random()*.45+.1);
     this.text(W/2,24,'ENDO INVADERS',25,'#9bffe6').setOrigin(.5);
-    this.text(W/2,49,'BY ENVOVISION',11,'#aac8df').setOrigin(.5);
+    this.text(W/2,50,'A GAMESCAPE · BY ENVOVISION',13,'#c7e9ef').setOrigin(.5);
     this.scoreLabel=this.text(16,78,'SCORE 00000',14);
     this.header=this.text(W-16,78,'LEVEL 1/5',14).setOrigin(1,0);
     this.add.rectangle(W/2,107,354,12,0x21364f).setStrokeStyle(1,0x63849e);
@@ -49,8 +50,9 @@ class Game extends Phaser.Scene{
     this.soundLabel=this.text(W-17,120,'SOUND ON ♪',14,'#9bffe6').setOrigin(1,0).setInteractive({useHandCursor:true});
     this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');this.soundtrack.setMuted(this.muted);if(!this.muted)this.audioTest();});
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',14,'#c9dded').setOrigin(.5);
-    this.add.rectangle(W/2,684,W-25,1,0x526680);
+    this.add.rectangle(W/2,694,W-25,1,0x526680);
     this.pen=this.add.graphics();this.player=this.add.container(W/2,628,[this.pen]);
+    this.createTeeth();
     [0,1,2].forEach((i)=>{
       const x=75+i*120;
       const bg=this.add.rectangle(x,722,112,65,0x182940).setStrokeStyle(2,0x527a95).setInteractive({useHandCursor:true});
@@ -58,7 +60,7 @@ class Game extends Phaser.Scene{
       this.text(x,708,['1 · ENDO FILE','2 · AIR','3 · CARPULE'][i],13).setOrigin(.5);
       this.text(x,736,['CLOSE COMBAT','TWIN SPRAY','DOUBLE SHOT'][i],12,'#e1efff').setOrigin(.5);
     });
-    this.weaponLabel=this.text(W/2,662,'AIR · TWIN SPRAY',13,'#9bffe6').setOrigin(.5);
+    this.weaponLabel=this.text(W/2,680,'AIR · TWIN SPRAY',14,'#b7ffe9').setOrigin(.5).setDepth(4);
     this.text(W/2,769,'DRAG TO MOVE · SELECT A WEAPON',12,'#afc6db').setOrigin(.5);
     this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{if(this.started&&!this.ended&&p.isDown&&p.y<683)this.targetX=Phaser.Math.Clamp(p.x,20,W-20);});
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&p.y<683)this.targetX=Phaser.Math.Clamp(p.x,20,W-20);});
@@ -66,6 +68,43 @@ class Game extends Phaser.Scene{
     this.overlay=this.add.container(0,0).setDepth(100);
     this.glass=new GlassSlime(this,W,H);
     this.drawWeapon();this.introScreen();
+  }
+  private createTeeth(){
+    // A row of protected teeth acts as a visual defense line.
+    // Invaders can take a tooth, but friendly projectiles pass through.
+    for(let i=0;i<12;i++){
+      const x=24+i*31;
+      const art=this.add.graphics().setDepth(2);
+      art.fillStyle(0xf6f5e9,1);
+      art.fillRoundedRect(x-11,545,22,17,5);
+      art.fillTriangle(x-9,558,x-6,575,x,560);
+      art.fillTriangle(x+1,560,x+7,575,x+9,558);
+      art.lineStyle(1.2,0xa4cee0,.8);
+      art.strokeRoundedRect(x-11,545,22,17,5);
+      art.lineStyle(1,0xa7cddd,.36);
+      art.lineBetween(x,547,x,555);
+      this.teeth.push({art,x,intact:true});
+    }
+  }
+  private strikeTooth(x:number,boss:boolean){
+    let target:typeof this.teeth[number]|undefined;
+    let distance=Infinity;
+    for(const tooth of this.teeth){
+      if(!tooth.intact)continue;
+      const d=Math.abs(tooth.x-x);
+      if(d<distance){distance=d;target=tooth;}
+    }
+    if(!target)return;
+    target.intact=false;
+    const art=target.art;
+    this.tweens.add({targets:art,alpha:0,y:art.y+13,angle:Phaser.Math.Between(-15,15),
+      duration:450,ease:'Sine.easeIn',onComplete:()=>art.setVisible(false)});
+    if(boss){
+      // A boss breach still destroys the entire defense.
+      for(const tooth of this.teeth)if(tooth.intact){
+        tooth.intact=false;tooth.art.setVisible(false);
+      }
+    }
   }
   private drawWeapon(){
     const g=this.pen;g.clear();
@@ -268,6 +307,7 @@ class Game extends Phaser.Scene{
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
     this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
+    this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
     this.switchWeapon(1);this.tone(730,.25,.085);this.soundtrack.setCue('intro');
   }
@@ -467,8 +507,9 @@ class Game extends Phaser.Scene{
     this.steerEnemies(dt);
     for(const e of this.enemies){
       if(!e.alive)continue;
-      if(e.node.y>657){e.alive=false;e.node.destroy();if(this.level!==5||e.boss)this.missed++;
-        this.integrity=Math.max(0,this.integrity-(e.boss?100:this.level===1?7:12));
+      if(e.node.y>552){const impactX=e.node.x;e.alive=false;e.node.destroy();if(this.level!==5||e.boss)this.missed++;
+        this.strikeTooth(impactX,e.boss);
+        this.integrity=Math.max(0,this.integrity-(e.boss?100:Math.ceil(100/12)));
         this.meter.width=this.integrity*3.5;this.meter.setFillStyle(this.integrity>40?0x6aebb0:0xff7489);
         this.cameras.main.shake(100,.007);this.tone(110,.25,.09,'sawtooth');
         if(this.integrity<=0){this.finish(false);return;}
