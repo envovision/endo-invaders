@@ -4,16 +4,16 @@ import {MusicDirector} from './music';
 import {GlassSlime} from './glassSlime';
 
 const W=390, H=780;
-const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff];
+const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff,0x82c7fc,0xfb88ad,0xb7e66c];
 const LEVELS=[
- {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:12,spawn:1.75,speed:30,integrity:100},
- {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:18,spawn:1.32,speed:45,integrity:100},
- {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:22,spawn:1.08,speed:51,integrity:100},
- {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:24,spawn:.92,speed:62,integrity:100},
+ {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:15,spawn:1.2,speed:38,integrity:100},
+ {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:23,spawn:.72,speed:51,integrity:100},
+ {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:28,spawn:.56,speed:55,integrity:100},
+ {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:32,spawn:.44,speed:65,integrity:100},
  {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:42,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
-type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean};
+type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
 type Save={unlocked:number;bests:number[];total:number};
@@ -29,6 +29,7 @@ class Game extends Phaser.Scene{
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
   private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
   private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
+  private hitsInRow=0;private lastKillTime=0;private aggression=0;private groupSerial=0;private lastVolley=0;
   private audio?:AudioContext;private muted=false;private soundtrack=new MusicDirector();
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
@@ -205,7 +206,7 @@ class Game extends Phaser.Scene{
   }
   private startLevel(n:number){
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
-    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
+    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
     this.switchWeapon(1);this.tone(730,.25,.085);this.soundtrack.setCue('intro');
@@ -216,14 +217,105 @@ class Game extends Phaser.Scene{
     this.buttons.forEach((b,i)=>b.setStrokeStyle(i===n?3:2,i===n?0x9bffe6:0x527a95));
     this.tone(390+n*135,.10,.043,'triangle');
   }
-  private spawnEnemy(x?:number,y=166,kind?:number,boss=false,split=false){
-    const k=kind??Phaser.Math.Between(0,2),cfg=LEVELS[this.level-1];
-    const px=x??Phaser.Math.Between(36,W-36),r=boss?42:k===1?17:14,color=COLORS[k];
-    const parts:Phaser.GameObjects.GameObject[]=[this.add.circle(0,0,r,color).setStrokeStyle(boss?4:2,0xffffff,.65)];
-    for(let i=0;i<(boss?10:6);i++){const a=i*Math.PI*2/(boss?10:6);parts.push(this.add.circle(Math.cos(a)*(r+5),Math.sin(a)*(r+5),boss?7:3,color));}
-    parts.push(this.add.circle(-r*.34,-3,boss?7:3,0x17263b),this.add.circle(r*.34,-3,boss?7:3,0x17263b));
-    const node=this.add.container(px,y,parts);const hp=boss?85:k===2?4:k===1?3:2;
-    this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed+(this.level===1?4:k*5)),vy:boss?22:cfg.speed,phase:Math.random()*6.2,alive:true,boss,split});
+  private spawnEnemy(x?:number,y=166,kind?:number,boss=false,split=false,group=-1){
+    const cfg=LEVELS[this.level-1];
+    const k=kind??(this.level===1?Phaser.Math.Between(0,2):Phaser.Math.Between(0,5));
+    const px=x??Phaser.Math.Between(36,W-36),r=boss?42:[14,16,15,14,18,16][k],color=COLORS[k];
+    const parts:Phaser.GameObjects.GameObject[]=[];
+    const disk=(dx:number,dy:number,rad:number)=>this.add.circle(dx,dy,rad,color).setStrokeStyle(1.6,0xffffff,.48);
+    if(k===0||boss){ // cocci / boss
+      parts.push(disk(0,0,r));
+      for(let i=0;i<(boss?12:6);i++){const angle=i*Math.PI*2/(boss?12:6);parts.push(disk(Math.cos(angle)*(r+5),Math.sin(angle)*(r+5),boss?7:3));}
+    }else if(k===1){ // bacillus, rod-shaped with flagella
+      parts.push(this.add.ellipse(0,0,20,43,color).setStrokeStyle(2,0xf0ffff,.55));
+      for(let i=0;i<4;i++){const ang=i*1.1;parts.push(this.add.ellipse(Math.sin(ang)*13,-20+i*13,3,14,0xd7faff,.6).setAngle(i%2?-28:28));}
+    }else if(k===2){ // virus with outer spike crown
+      parts.push(disk(0,0,r));
+      for(let i=0;i<10;i++){const ang=i*Math.PI/5;parts.push(this.add.circle(Math.cos(ang)*22,Math.sin(ang)*22,3,color));}
+    }else if(k===3){ // spirochete - linked curved segments
+      for(let i=0;i<7;i++){const yy=(i-3)*9;parts.push(disk(Math.sin(i*1.35)*10,yy,5));}
+    }else if(k===4){ // bacterial cluster of smaller cocci
+      for(let i=0;i<7;i++){const ang=i*Math.PI*2/7;parts.push(disk(Math.cos(ang)*12,Math.sin(ang)*12,7));}
+    }else{ // motile amoeboid organism
+      parts.push(disk(0,0,13));
+      for(let i=0;i<5;i++){const ang=i*6.28/5;parts.push(this.add.ellipse(Math.cos(ang)*15,Math.sin(ang)*15,9,17,color).setAngle(ang*180/Math.PI));}
+    }
+    parts.push(this.add.circle(-5,-3,boss?6:2.6,0x13263e),this.add.circle(5,-3,boss?6:2.6,0x13263e));
+    const node=this.add.container(px,y,parts);
+    const hp=boss?85:[2.2,3.8,4.4,2.4,4.8,5.1][k];
+    const initialMode=this.level===1?'formation':this.level>=3&&group>=0?'swarm':'formation';
+    this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?22:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
+      alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y});
+  }
+  private spawnGroup(){
+    const cfg=LEVELS[this.level-1];
+    const limit=cfg.quota+this.missed;
+    if(this.spawned>=limit)return;
+    const free=limit-this.spawned;
+    const count=Math.min(free,this.level===1?5:this.level===2?3:this.level>=4?5:4);
+    const group=this.groupSerial++,center=Phaser.Math.Between(95,W-95);
+    for(let i=0;i<count;i++){
+      const column=i-(count-1)/2;
+      const x=this.level===1?55+((this.spawned+i)%5)*69:Phaser.Math.Clamp(center+column*31,27,W-27);
+      this.spawnEnemy(x,165-Math.abs(column)*10,undefined,false,false,group);
+    }
+    this.spawned+=count;
+    this.lastSpawn=this.timeInLevel;
+  }
+  private steerEnemies(dt:number){
+    const cfg=LEVELS[this.level-1],now=this.timeInLevel;
+    const groups=new Map<number,Enemy[]>();
+    for(const e of this.enemies)if(e.alive&&e.group>=0){
+      const arr=groups.get(e.group)||[];arr.push(e);groups.set(e.group,arr);
+    }
+    for(const e of this.enemies){
+      if(!e.alive)continue;
+      e.phase+=dt;e.decision-=dt;
+      if(e.decision<=0){
+        const pressure=Math.min(1,this.aggression/10);
+        if(this.level>=2&&!e.boss){
+          const chance=.12+this.level*.11+pressure*.17;
+          if(Math.random()<chance)e.mode=Math.random()<.57?'dive':'swarm';
+          else if(e.mode!=='rage')e.mode='formation';
+        }
+        if(e.boss)e.mode=this.integrity<55?'rage':'orbit';
+        e.targetX=Phaser.Math.Clamp(this.player.x+(Math.random()-.5)*140,32,W-32);
+        e.decision=.65+Math.random()*(this.level===1?2:1.25);
+      }
+      const mates=groups.get(e.group)||[];
+      let forceX=0;
+      if(e.mode==='swarm'&&mates.length>1){
+        let sumX=0,neighbors=0,separation=0;
+        for(const m of mates){if(m===e||!m.alive)continue;const d=e.node.x-m.node.x;sumX+=m.node.x;neighbors++;
+          if(Math.abs(d)<35)separation+=(d>=0?1:-1)*(35-Math.abs(d))*1.6;}
+        if(neighbors)forceX+=(sumX/neighbors-e.node.x)*.47+separation;
+        forceX+=Math.sin(now*2+e.group)*38;
+      }else if(e.mode==='dive'||e.mode==='rage'){
+        forceX+=(e.targetX-e.node.x)*(e.mode==='rage'?1.1:.7);
+      }else if(e.mode==='orbit'){
+        forceX+=(W/2+Math.sin(now*1.6)*112-e.node.x)*.45;
+      }else{
+        forceX+=Math.sin(now*1.3+e.group*.65)*29;
+      }
+      // Shot avoidance only from level 2, increasingly responsive at high levels.
+      if(this.level>=2&&e.mode!=='rage'){
+        let nearby=0;
+        for(const shot of this.shots){
+          const dx=e.node.x-shot.obj.x,dy=e.node.y-shot.obj.y;
+          if(dy<135&&dy>0&&Math.abs(dx)<32&&nearby++<3){
+            forceX+=(dx<0?-1:1)*(this.level*36+this.aggression*4)*(1-Math.abs(dx)/40);
+          }
+        }
+      }
+      const speed=(cfg.speed+e.kind*5)*(1+Math.min(.5,e.rage*.08)+Math.min(.24,this.aggression*.025));
+      e.node.x+=Phaser.Math.Clamp(e.vx+forceX,-speed*2.7,speed*2.7)*dt;
+      const dive=e.mode==='dive'||e.mode==='rage';
+      e.node.y+=(e.boss?19:cfg.speed*(e.kind===3?1.18:.8))*(dive?1.8:1)*(1+Math.min(.3,e.rage*.06))*dt;
+      if(e.kind===3)e.node.angle=Math.sin(now*3+e.phase)*32;
+      else if(e.kind===5)e.node.angle=Math.sin(now*2+e.phase)*12;
+      if(e.node.x<27){e.node.x=27;e.vx=Math.abs(e.vx);}
+      if(e.node.x>W-27){e.node.x=W-27;e.vx=-Math.abs(e.vx);}
+    }
   }
   private shoot(time:number){
     if(this.weapon===0){
@@ -261,12 +353,15 @@ class Game extends Phaser.Scene{
   }
   private hit(e:Enemy,damage:number){
     if(!e.alive)return;e.hp-=damage;
-    if(e.hp>0){e.node.setAlpha(.38+e.hp/e.max*.62);e.node.setScale(1.13);
+    if(e.hp>0){if(this.level>=4){e.rage=Math.min(5,e.rage+1);e.mode='rage';e.decision=1.1;e.targetX=this.player.x;}e.node.setAlpha(.38+e.hp/e.max*.62);e.node.setScale(1.13);
       this.time.delayedCall(75,()=>{if(e.alive)e.node.setScale(1)});return;}
     e.alive=false;const x=e.node.x,y=e.node.y;this.splash(x,y,COLORS[e.kind],e.boss);
     e.node.destroy();this.cleared++;this.score+=e.boss?1500:Math.round((e.kind+1)*25);
+    if(this.timeInLevel-this.lastKillTime<2.1)this.hitsInRow++;else this.hitsInRow=1;
+    this.lastKillTime=this.timeInLevel;
+    if(this.hitsInRow>=3)this.aggression=Math.min(12,this.aggression+1.5);
     this.scoreLabel.setText('SCORE '+String(this.score).padStart(5,'0'));
-    if(this.level===4&&!e.split&&Math.random()<.22){this.spawnEnemy(x-20,y,0,false,true);this.spawnEnemy(x+20,y,0,false,true);}
+    if(this.level===4&&!e.split&&Math.random()<.33&&this.cleared<LEVELS[this.level-1].quota){this.spawnEnemy(x-18,y,0,false,true,e.group);this.spawnEnemy(x+18,y,3,false,true,e.group);}
   }
   private persist(){
     this.saveData.bests[this.level-1]=Math.max(this.saveData.bests[this.level-1],this.score);
@@ -295,23 +390,25 @@ class Game extends Phaser.Scene{
     this.targetX=Phaser.Math.Clamp(this.targetX,18,W-18);
     this.player.x=Phaser.Math.Linear(this.player.x,this.targetX,Math.min(1,dt*13));
     const cfg=LEVELS[this.level-1];
-    if(this.cleared<cfg.quota && this.spawned<cfg.quota+this.missed && this.timeInLevel-this.lastSpawn>cfg.spawn){
-      if(this.level===5){this.spawnEnemy(W/2,190,2,true);}
-      else{const x=this.level===1?55+(this.spawned%5)*69:undefined;
-        this.spawnEnemy(x,162,undefined,false);}
-      this.spawned++;this.lastSpawn=this.timeInLevel;
+    this.aggression=Math.max(0,this.aggression-dt*.24);
+    if(this.level===5){
+      if(this.spawned===0&&this.timeInLevel>1){this.spawnEnemy(W/2,182,2,true);this.spawned=1;}
+      // Boss periodically summons small escorts; only the boss counts toward victory.
+      if(this.spawned===1&&this.timeInLevel-this.lastVolley>8){
+        const escorts=this.enemies.filter(e=>e.alive&&!e.boss).length;
+        if(escorts<5){const gid=this.groupSerial++;
+          for(let i=0;i<3;i++)this.spawnEnemy(115+i*80,176,i===1?3:4,false,true,gid);}
+        this.lastVolley=this.timeInLevel;
+      }
+    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>cfg.spawn*(this.level===1?3.5:3.0)){
+      this.spawnGroup();
     }
     this.shoot(this.clock);
+    this.steerEnemies(dt);
     for(const e of this.enemies){
       if(!e.alive)continue;
-      e.phase+=dt;
-      const movement=this.level===1?0:Math.sin(e.phase*(this.level>=3?4.6:2.5))*((this.level>=3)?32:17)*dt;
-      const group=this.level>=3?Math.sin(this.timeInLevel*1.6)*23*dt:0;
-      e.node.x+=e.vx*dt+movement+group;e.node.y+=e.vy*dt;
-      if(e.node.x<e.node.width/2+10||e.node.x>W-e.node.width/2-10)e.vx*=-1;
-      if(this.level>=2&&!e.boss&&e.phase>5&&Math.random()<.004*this.level)e.vy+=Math.min(12,this.level*3);
-      if(e.node.y>657){e.alive=false;e.node.destroy();this.missed++;
-        this.integrity=Math.max(0,this.integrity-(e.boss?100:this.level===1?6:11));
+      if(e.node.y>657){e.alive=false;e.node.destroy();if(this.level!==5||e.boss)this.missed++;
+        this.integrity=Math.max(0,this.integrity-(e.boss?100:this.level===1?7:12));
         this.meter.width=this.integrity*3.5;this.meter.setFillStyle(this.integrity>40?0x6aebb0:0xff7489);
         this.cameras.main.shake(100,.007);this.tone(110,.25,.09,'sawtooth');
         if(this.integrity<=0){this.finish(false);return;}
@@ -333,7 +430,7 @@ class Game extends Phaser.Scene{
     this.particles=this.particles.filter(p=>p.ttl>0);
     const neutralized=this.cleared;
     this.progressLabel.setText(neutralized+' / '+cfg.quota+' INVADERS RESOLVED');
-    if(this.cleared>=cfg.quota){this.finish(true);return;}
+    if((this.level===5&&!this.enemies.some(e=>e.alive&&e.boss)&&this.spawned>0)||(this.level<5&&this.cleared>=cfg.quota)){this.finish(true);return;}
     if(this.level>=3&&this.timeInLevel-this.lastBeat>1.3){this.lastBeat=this.timeInLevel;this.tone(120+(this.level*20),.07,.025,'sine');}
   }
 }
