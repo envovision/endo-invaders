@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import './style.css';
+import {MusicDirector} from './music';
 
 const W=390, H=780;
 const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff];
@@ -27,7 +28,7 @@ class Game extends Phaser.Scene{
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
   private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
   private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
-  private audio?:AudioContext;private muted=false;private musicTime=0;private musicStep=0;private musicMode='menu';private bassGain=.065;
+  private audio?:AudioContext;private muted=false;private soundtrack=new MusicDirector();
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
     const t=this.add.text(x,y,value,{fontFamily:'Arial, sans-serif',fontSize:size+'px',fontStyle:'bold',color});
@@ -44,7 +45,7 @@ class Game extends Phaser.Scene{
     this.meter=this.add.rectangle(20,107,350,8,0x6aebb0).setOrigin(0,.5);
     this.text(20,121,'DEFENSE',11,'#a8c6df');
     this.soundLabel=this.text(W-17,120,'SOUND ON ♪',12,'#9bffe6').setOrigin(1,0).setInteractive({useHandCursor:true});
-    this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');if(!this.muted){this.audioTest();this.musicTime=0;} });
+    this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');this.soundtrack.setMuted(this.muted);if(!this.muted)this.audioTest();});
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',12,'#c9dded').setOrigin(.5);
     this.add.rectangle(W/2,684,W-25,1,0x526680);
     this.pen=this.add.graphics();this.player=this.add.container(W/2,628,[this.pen]);
@@ -79,7 +80,7 @@ class Game extends Phaser.Scene{
       g.lineStyle(4,0xe9f9ff);g.lineBetween(-17,11,17,11);g.lineBetween(-9,27,9,27);
     }
   }
-  private initAudio(){try{if(!this.audio)this.audio=new AudioContext();if(this.audio.state==='suspended')void this.audio.resume();}catch{}}
+  private initAudio(){try{if(!this.audio)this.audio=new AudioContext();if(this.audio.state==='suspended')void this.audio.resume();this.soundtrack.unlock();this.soundtrack.setMuted(this.muted);}catch{}}
   private tone(freq:number,dur:number,volume=.05,type:OscillatorType='square'){
     if(this.muted||!this.audio)return;
     const c=this.audio,o=c.createOscillator(),v=c.createGain(),now=c.currentTime;
@@ -96,94 +97,8 @@ class Game extends Phaser.Scene{
     const src=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter();filter.type='lowpass';filter.frequency.value=1650;
     src.buffer=buffer;gain.gain.value=volume;src.connect(filter);filter.connect(gain);gain.connect(c.destination);src.start();
   }
-  private audioTest(){
-    this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');
-    if(!this.audio)return;
-    const t=this.audio.currentTime+.04;
-    // The preview plays the game's actual opening phrase, rather than a diagnostic beep.
-    [392,494,587,523,659,587,494,392].forEach((n,i)=>this.instrument(n,.19,t+i*.17,.095,'clarinet'));
-    this.instrument(98,1.0,t,.10,'bass');
-    this.instrument(146.83,.38,t+.68,.065,'piano');
-  }
-  // An original cartoon-arcade score: syncopated lead, jaunty bass, short piano
-  // stabs, brushed percussion and occasional playful pitch bends.
-  // This is an independently composed theme, not a reconstruction of other game music.
-  private instrument(freq:number,dur:number,when:number,vol:number,voice:'clarinet'|'piano'|'bass'|'pluck'|'brass'='clarinet'){
-    if(this.muted||!this.audio||this.audio.state!=='running')return;
-    const ctx=this.audio;
-    const osc=ctx.createOscillator(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
-    const low=voice==='bass',perc=voice==='piano'||voice==='pluck';
-    osc.type=voice==='clarinet'?'square':voice==='bass'?'sine':voice==='brass'?'sawtooth':'triangle';
-    filter.type='lowpass';filter.frequency.value=low?500:voice==='clarinet'?1700:voice==='brass'?1100:2800;
-    filter.Q.value=voice==='clarinet'?1.1:.4;
-    osc.frequency.setValueAtTime(freq,when);
-    if(voice==='brass'){osc.frequency.setValueAtTime(freq*.93,when);osc.frequency.exponentialRampToValueAtTime(freq,when+.055);}
-    if(voice==='pluck')osc.frequency.exponentialRampToValueAtTime(freq*.985,when+dur);
-    const attack=perc?.006:low?.012:.035;
-    const peak=Math.max(.001,vol);
-    gain.gain.setValueAtTime(.0001,when);
-    gain.gain.exponentialRampToValueAtTime(peak,when+attack);
-    if(perc)gain.gain.exponentialRampToValueAtTime(peak*.23,when+Math.min(.11,dur*.55));
-    else gain.gain.setValueAtTime(peak*.65,when+Math.max(attack+.001,dur*.6));
-    gain.gain.exponentialRampToValueAtTime(.0001,when+dur);
-    osc.connect(filter);filter.connect(gain);gain.connect(ctx.destination);
-    osc.start(when);osc.stop(when+dur+.03);
-  }
-  private percussion(when:number,accent=false,dark=false){
-    if(this.muted||!this.audio||this.audio.state!=='running')return;
-    const ctx=this.audio,len=Math.floor(ctx.sampleRate*.095);
-    const buffer=ctx.createBuffer(1,len,ctx.sampleRate),data=buffer.getChannelData(0);
-    for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.4);
-    const src=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();
-    src.buffer=buffer;f.type=dark?'lowpass':'highpass';f.frequency.value=dark?580:accent?1400:3500;
-    g.gain.value=dark?.035:accent?.024:.012;
-    src.connect(f);f.connect(g);g.connect(ctx.destination);src.start(when);
-  }
-  private musicTick(){
-    if(!this.audio||this.audio.state!=='running'||this.muted)return;
-    const danger=this.started&&(this.integrity<44||this.level===5);
-    const mode=danger?'danger':this.started?'play':'menu';
-    if(this.musicMode!==mode){
-      this.musicMode=mode;this.musicStep=0;this.musicTime=this.audio.currentTime+.05;
-    }
-    const now=this.audio.currentTime;
-    if(this.musicTime<now-.2)this.musicTime=now+.04;
-    // Bright 6/8 swing in menu and standard play; slower half-time motif in outbreak.
-    const bpm=mode==='danger'?84:mode==='play'?132:116;
-    const stepDuration=60/bpm/2;
-    // 32-note theme with rests, leaps, and an answer phrase.
-    const cheerful=[392,494,587,0,659,587,523,494,440,523,659,587,523,440,392,0,
-       494,587,698,659,587,523,494,0,392,440,523,587,494,440,392,0];
-    const ominous=[196,0,233,196,0,175,164,0,196,0,220,185,175,0,146,0,
-       164,196,233,0,220,196,175,0,155,0,146,138,0,130,0,0];
-    const bass=mode==='danger'?[65.41,58.27,55,49]:[98,110,87.31,98];
-    const harmonies=mode==='danger'?
-      [[196,233.08],[174.61,220],[164.81,196],[146.83,185]]:
-      [[196,246.94,293.66],[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66]];
-    while(this.musicTime<now+.22){
-      const step=this.musicStep%32,bar=Math.floor(step/8),time=this.musicTime;
-      const note=(mode==='danger'?ominous:cheerful)[step];
-      // A tiny rhythmic offset produces a human, cartoon-like bounce.
-      const swung=step%2===1?stepDuration*.16:0;
-      if(note)this.instrument(note,stepDuration*(mode==='danger'?1.35:1.04),time+swung,
-        mode==='danger'?.06:.052,mode==='danger'?'brass':'clarinet');
-      if(step%8===0){
-        this.instrument(bass[bar],stepDuration*5.7,time,mode==='danger'?.15:.095,'bass');
-        for(const [i,pitch] of harmonies[bar].entries())
-          this.instrument(pitch,stepDuration*(mode==='danger'?4:2.1),time+i*.011,
-            mode==='danger'?.019:.022,'piano');
-      }
-      if(step%8===4){
-        this.instrument(bass[bar]*2,stepDuration*1.6,time,.065,'pluck');
-      }
-      if(mode!=='danger'&&(step%8===3||step%8===7)){
-        this.instrument([783.99,880,698.46,783.99][bar],stepDuration*.6,time,.024,'pluck');
-      }
-      if(step%2===0)this.percussion(time,step%4===0,mode==='danger');
-      this.musicStep++;
-      this.musicTime+=stepDuration;
-    }
-  }
+  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.soundtrack.setMuted(false);this.soundtrack.preview();}
+  private musicTick(){this.soundtrack.tick(this.integrity<45?1:0);}
   private clearOverlay(){this.overlay.removeAll(true);this.overlay.setVisible(true);}
   private button(y:number,label:string,callback:()=>void,width=260){
     const bg=this.add.rectangle(W/2,y,width,49,0x35d7b4).setStrokeStyle(2,0xd1fff3).setInteractive({useHandCursor:true});
@@ -225,7 +140,7 @@ class Game extends Phaser.Scene{
     this.overlay.add([soundBg,soundTx]);soundBg.on('pointerdown',()=>this.audioTest());
     this.overlay.add(this.text(W/2,749,'PROGRESS SAVED ON THIS DEVICE',10,'#aec7d8').setOrigin(.5));
     this.tweens.add({targets:halo,scale:1.13,alpha:.4,duration:1800,yoyo:true,repeat:-1});
-    this.musicMode='menu';this.musicStep=0;
+    this.soundtrack.setCue(mode==='win'?'win':mode==='lose'?'lose':mode==='complete'?'complete':'menu');
   }
   private clearWorld(){
     this.enemies.forEach(e=>e.node.destroy());this.shots.forEach(s=>s.obj.destroy());this.particles.forEach(p=>p.obj.destroy());this.drips.forEach(d=>d.obj.destroy());
@@ -236,7 +151,7 @@ class Game extends Phaser.Scene{
     this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
-    this.switchWeapon(1);this.tone(730,.25,.085);this.musicMode='play';this.musicStep=0;
+    this.switchWeapon(1);this.tone(730,.25,.085);this.soundtrack.setCue('intro');
   }
   private switchWeapon(n:number){
     this.weapon=n;this.drawWeapon();
@@ -318,6 +233,7 @@ class Game extends Phaser.Scene{
     this.persist();this.menu(success?(this.level===5?'complete':'win'):'lose');
   }
   update(_time:number,delta:number){
+    this.soundtrack.setCue(this.started&&(this.integrity<44||this.level===5)?'danger':this.started?'play':this.ended?(this.integrity<=0?'lose':'win'):'menu');
     this.musicTick();
     if(!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
