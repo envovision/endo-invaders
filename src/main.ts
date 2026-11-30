@@ -13,7 +13,7 @@ const LEVELS=[
  {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:31,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
-type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number;healthBar?:Phaser.GameObjects.Graphics};
+type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number;healthBar?:Phaser.GameObjects.Graphics;bossCore?:Phaser.GameObjects.Arc;bossSpikes?:Phaser.GameObjects.Arc[];damageStage?:number};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
 type Save={unlocked:number;bests:number[];lasts:number[];total:number};
@@ -32,6 +32,7 @@ class Game extends Phaser.Scene{
   private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
   private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
   private hitsInRow=0;private lastKillTime=0;private aggression=0;private groupSerial=0;private lastVolley=0;
+  private bossDeathPending=false;
   private audio?:AudioContext;private muted=false;private soundtrack=new MusicDirector();
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
@@ -362,7 +363,7 @@ class Game extends Phaser.Scene{
   }
   private startLevel(n:number){
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
-    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
+    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
@@ -379,10 +380,17 @@ class Game extends Phaser.Scene{
     const k=kind??(this.level===1?Phaser.Math.Between(0,2):Phaser.Math.Between(0,5));
     const px=x??Phaser.Math.Between(36,W-36),r=boss?42:[14,16,15,14,18,16][k],color=COLORS[k];
     const parts:Phaser.GameObjects.GameObject[]=[];
+    let bossCore:Phaser.GameObjects.Arc|undefined;
+    const bossSpikes:Phaser.GameObjects.Arc[]=[];
     const disk=(dx:number,dy:number,rad:number)=>this.add.circle(dx,dy,rad,color).setStrokeStyle(1.6,0xffffff,.48);
-    if(k===0||boss){ // cocci / boss
-      parts.push(disk(0,0,r));
-      for(let i=0;i<(boss?12:6);i++){const angle=i*Math.PI*2/(boss?12:6);parts.push(disk(Math.cos(angle)*(r+5),Math.sin(angle)*(r+5),boss?7:3));}
+    if(k===0||boss){ // cocci / boss with individually detachable spikes
+      const core=disk(0,0,r);parts.push(core);if(boss)bossCore=core;
+      for(let i=0;i<(boss?12:6);i++){
+        const angle=i*Math.PI*2/(boss?12:6);
+        const spike=disk(Math.cos(angle)*(r+5),Math.sin(angle)*(r+5),boss?7:3);
+        parts.push(spike);if(boss)bossSpikes.push(spike);
+      }
+    }
     }else if(k===1){ // bacillus, rod-shaped with flagella
       parts.push(this.add.ellipse(0,0,20,43,color).setStrokeStyle(2,0xf0ffff,.55));
       for(let i=0;i<4;i++){const ang=i*1.1;parts.push(this.add.ellipse(Math.sin(ang)*13,-20+i*13,3,14,0xd7faff,.6).setAngle(i%2?-28:28));}
@@ -404,7 +412,7 @@ class Game extends Phaser.Scene{
     const hp=boss?18:[2.2,3.8,4.4,2.4,4.8,5.1][k];
     const initialMode=this.level===1?'formation':this.level>=3&&group>=0?'swarm':'formation';
     this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?8:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
-      alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar});
+      alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar,bossCore,bossSpikes:boss?bossSpikes:undefined,damageStage:0});
   }
   private drawBossHealth(g:Phaser.GameObjects.Graphics,ratio:number){
     g.clear();
@@ -412,6 +420,48 @@ class Game extends Phaser.Scene{
     g.fillStyle(ratio>.35?0x85e8d0:0xff9a91,1);
     g.fillRoundedRect(-47,-63,Math.max(1,94*Math.max(0,ratio)),7,3);
     g.lineStyle(1,0xe2fff9,.6);g.strokeRoundedRect(-49,-65,98,11,4);
+  }
+  private bossFragment(x:number,y:number,color:number,large=false){
+    const p=this.add.circle(x,y,Phaser.Math.Between(large?4:2,large?8:5),color,.91).setDepth(15);
+    const angle=Math.random()*Math.PI*2;
+    const velocity=large?Phaser.Math.Between(105,185):Phaser.Math.Between(45,115);
+    this.particles.push({obj:p,vx:Math.cos(angle)*velocity,vy:Math.sin(angle)*velocity-42,
+      ttl:large?.65+Math.random()*.4:.34+Math.random()*.25});
+  }
+  private damageBoss(e:Enemy){
+    if(!e.boss)return;
+    const ratio=Phaser.Math.Clamp(e.hp/e.max,0,1);
+    const stage=ratio<=.10?4:ratio<=.25?3:ratio<=.50?2:ratio<=.75?1:0;
+    const previous=e.damageStage||0;
+    e.damageStage=stage;
+    const scales=[1,.92,.82,.71,.61];
+    const scale=scales[stage];
+    e.node.setScale(scale);
+    // Keep health readable despite the shrinking biological body.
+    if(e.healthBar)e.healthBar.setScale(1/scale);
+    if(e.bossCore){
+      const palette=[0xd3a0ff,0xc3a3f4,0xb79aeb,0xaa82de,0x9271bf];
+      e.bossCore.setFillStyle(palette[stage],.92);
+    }
+    const spikes=e.bossSpikes||[];
+    const hidden=[0,2,5,8,10][stage];
+    const color=COLORS[e.kind];
+    // Short, readable burst on each successful hit.
+    for(let i=0;i<3+(stage>=3?2:0);i++){
+      this.bossFragment(e.node.x+Phaser.Math.Between(-22,22),
+        e.node.y+Phaser.Math.Between(-22,22),i%3===0?0xffc7ea:color);
+    }
+    if(stage>previous){
+      for(let i=[0,2,5,8,10][previous];i<hidden;i++){
+        const spike=spikes[i];if(!spike||!spike.visible)continue;
+        // Fragment emerges where the detached spike was, then falls away.
+        const worldX=e.node.x+spike.x*scale,worldY=e.node.y+spike.y*scale;
+        spike.setVisible(false);
+        for(let j=0;j<3;j++)
+          this.bossFragment(worldX+Phaser.Math.Between(-5,5),worldY+Phaser.Math.Between(-5,5),
+            j===0?0xf9a8d7:color,true);
+      }
+    }
   }
   private spawnGroup(){
     const cfg=LEVELS[this.level-1];
@@ -521,17 +571,49 @@ class Game extends Phaser.Scene{
     if(special)this.glass.trigger(x,y,color,big);
   }
   private hit(e:Enemy,damage:number){
-    if(!e.alive)return;e.hp-=e.boss?damage*1.7:damage;
-    if(e.boss&&e.healthBar)this.drawBossHealth(e.healthBar,Math.max(0,e.hp/e.max));
-    if(e.hp>0){if(this.level>=4&&!e.boss){e.rage=Math.min(5,e.rage+1);e.mode='rage';e.decision=1.1;e.targetX=this.player.x;}e.node.setAlpha(e.boss?.86:.38+e.hp/e.max*.62);e.node.setScale(e.boss?1.055:1.13);
-      this.time.delayedCall(75,()=>{if(e.alive)e.node.setScale(1)});return;}
-    e.alive=false;const x=e.node.x,y=e.node.y;this.splash(x,y,COLORS[e.kind],e.boss);
-    e.node.destroy();this.cleared++;this.score+=e.boss?1500:Math.round((e.kind+1)*25);
+    if(!e.alive)return;
+    e.hp-=e.boss?damage*1.7:damage;
+    if(e.boss){
+      if(e.healthBar)this.drawBossHealth(e.healthBar,Math.max(0,e.hp/e.max));
+      this.damageBoss(e);
+    }
+    if(e.hp>0){
+      if(this.level>=4&&!e.boss){
+        e.rage=Math.min(5,e.rage+1);e.mode='rage';e.decision=1.1;e.targetX=this.player.x;
+      }
+      if(!e.boss){
+        e.node.setAlpha(.38+e.hp/e.max*.62);e.node.setScale(1.13);
+        this.time.delayedCall(75,()=>{if(e.alive)e.node.setScale(1)});
+      }else{
+        // Hit feedback does not reset permanent damage-stage shrinkage.
+        const resting=[1,.92,.82,.71,.61][e.damageStage||0];
+        e.node.setAlpha(.70);
+        this.time.delayedCall(95,()=>{if(e.alive)e.node.setAlpha(.98).setScale(resting)});
+      }
+      return;
+    }
+    e.alive=false;
+    const x=e.node.x,y=e.node.y;
+    this.splash(x,y,COLORS[e.kind],e.boss);
+    if(e.boss){
+      // A deliberately visible fragmentation finale before the result overlay.
+      for(let i=0;i<32;i++)this.bossFragment(x+Phaser.Math.Between(-38,38),
+        y+Phaser.Math.Between(-35,35),i%4===0?0xffc2dc:COLORS[e.kind],true);
+      this.bossDeathPending=true;
+      this.time.delayedCall(850,()=>{
+        if(this.bossDeathPending){this.bossDeathPending=false;this.finish(true);}
+      });
+    }
+    e.node.destroy();this.cleared++;
+    this.score+=e.boss?1500:Math.round((e.kind+1)*25);
     if(this.timeInLevel-this.lastKillTime<2.1)this.hitsInRow++;else this.hitsInRow=1;
     this.lastKillTime=this.timeInLevel;
     if(this.hitsInRow>=3)this.aggression=Math.min(12,this.aggression+1.5);
     this.scoreLabel.setText('SCORE '+String(this.score).padStart(5,'0'));
-    if(this.level===4&&!e.split&&Math.random()<.33&&this.cleared<LEVELS[this.level-1].quota){this.spawnEnemy(x-18,y,0,false,true,e.group);this.spawnEnemy(x+18,y,3,false,true,e.group);}
+    if(this.level===4&&!e.split&&Math.random()<.33&&this.cleared<LEVELS[this.level-1].quota){
+      this.spawnEnemy(x-18,y,0,false,true,e.group);
+      this.spawnEnemy(x+18,y,3,false,true,e.group);
+    }
   }
   private persist(){
     this.saveData.lasts[this.level-1]=this.score;
@@ -553,6 +635,15 @@ class Game extends Phaser.Scene{
     this.musicTick();
     if(!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
+    if(this.bossDeathPending){
+      for(const p of this.particles){
+        p.ttl-=dt;p.obj.x+=p.vx*dt;p.obj.y+=p.vy*dt;p.vy+=230*dt;
+        p.obj.setAlpha(Math.max(0,p.ttl));if(p.ttl<=0)p.obj.destroy();
+      }
+      this.particles=this.particles.filter(p=>p.ttl>0);
+      this.glass.update(dt);
+      return;
+    }
     const key=this.keyboard;
     if(key){if(key.left.isDown)this.targetX-=280*dt;if(key.right.isDown)this.targetX+=280*dt;
       if(Phaser.Input.Keyboard.JustDown(key.one))this.switchWeapon(0);
