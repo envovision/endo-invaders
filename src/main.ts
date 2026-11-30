@@ -115,6 +115,7 @@ class Game extends Phaser.Scene{
     const danger=this.started&&(this.integrity<44||this.level===5);
     const mode=danger?'danger':this.started?'play':'menu';
     if(this.musicMode!==mode){this.musicMode=mode;this.musicStep=0;this.musicTime=this.audio.currentTime+.03;}
+    if(this.musicTime<this.audio.currentTime-.15)this.musicTime=this.audio.currentTime+.035;
     const tempo=mode==='danger'?79:mode==='play'?126:108;
     const beat=60/tempo/2; // eighth notes
     const cheerful=[330,392,440,523,494,440,392,330,294,349,392,494,440,392,349,294,
