@@ -17,6 +17,7 @@ export class MusicDirector{
   private droneOsc?:OscillatorNode;private droneHarm?:OscillatorNode;
   private droneGain?:GainNode;private droneFilter?:BiquadFilterNode;
   private fadeTime=0;
+  get currentCue(){return this.cue;}
   unlock(){
     try{
       if(!this.ctx){
