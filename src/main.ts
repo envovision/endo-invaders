@@ -369,7 +369,7 @@ class Game extends Phaser.Scene{
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
-    this.switchWeapon(1);this.tone(730,.25,.085);this.soundtrack.setCue('intro');
+    this.switchWeapon(1);this.lastPlayerActivity=-10000;this.tone(730,.25,.085);this.soundtrack.setCue('intro');
   }
   private switchWeapon(n:number){
     if(this.started&&!this.ended)this.lastPlayerActivity=this.clock;
