@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import './style.css';
 import {MusicDirector} from './music';
+import {GlassSlime} from './glassSlime';
 
 const W=390, H=780;
 const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff];
@@ -15,15 +16,15 @@ const SAVE='endo-invaders-progress-v1';
 type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
-type Drip={obj:Phaser.GameObjects.Graphics;ttl:number;speed:number;max:number};
 type Save={unlocked:number;bests:number[];total:number};
 function loadSave():Save{try{const raw=localStorage.getItem(SAVE);if(raw){const v=JSON.parse(raw) as Save;return {unlocked:Math.min(5,Math.max(1,v.unlocked||1)),bests:Array.from({length:5},(_,i)=>Number(v.bests?.[i])||0),total:v.total||0};}}catch{}return {unlocked:1,bests:[0,0,0,0,0],total:0};}
 class Game extends Phaser.Scene{
-  private enemies:Enemy[]=[];private shots:Shot[]=[];private particles:Particle[]=[];private drips:Drip[]=[];
+  private enemies:Enemy[]=[];private shots:Shot[]=[];private particles:Particle[]=[];private glass!:GlassSlime;
   private player!:Phaser.GameObjects.Container;private pen!:Phaser.GameObjects.Graphics;private scoreLabel!:Phaser.GameObjects.Text;
   private header!:Phaser.GameObjects.Text;private meter!:Phaser.GameObjects.Rectangle;private progressLabel!:Phaser.GameObjects.Text;
   private weaponLabel!:Phaser.GameObjects.Text;private soundLabel!:Phaser.GameObjects.Text;
   private buttons:Phaser.GameObjects.Rectangle[]=[];private overlay!:Phaser.GameObjects.Container;
+  private introVisuals:Phaser.GameObjects.GameObject[]=[];
   private keyboard?:{left:Phaser.Input.Keyboard.Key;right:Phaser.Input.Keyboard.Key;one:Phaser.Input.Keyboard.Key;two:Phaser.Input.Keyboard.Key;three:Phaser.Input.Keyboard.Key};
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
   private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
@@ -62,7 +63,8 @@ class Game extends Phaser.Scene{
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&p.y<683)this.targetX=Phaser.Math.Clamp(p.x,20,W-20);});
     if(this.input.keyboard)this.keyboard=this.input.keyboard.addKeys({left:'A',right:'D',one:'ONE',two:'TWO',three:'THREE'}) as typeof this.keyboard;
     this.overlay=this.add.container(0,0).setDepth(100);
-    this.drawWeapon();this.menu('welcome');
+    this.glass=new GlassSlime(this,W,H);
+    this.drawWeapon();this.introScreen();
   }
   private drawWeapon(){
     const g=this.pen;g.clear();
@@ -99,52 +101,107 @@ class Game extends Phaser.Scene{
   }
   private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.soundtrack.setMuted(false);this.soundtrack.preview();}
   private musicTick(){this.soundtrack.tick(this.integrity<45?1:0);}
-  private clearOverlay(){this.overlay.removeAll(true);this.overlay.setVisible(true);}
+  private clearOverlay(){
+    for(const obj of this.overlay.list)this.tweens.killTweensOf(obj);
+    this.overlay.removeAll(true);this.overlay.setVisible(true);
+  }
   private button(y:number,label:string,callback:()=>void,width=260){
     const bg=this.add.rectangle(W/2,y,width,49,0x35d7b4).setStrokeStyle(2,0xd1fff3).setInteractive({useHandCursor:true});
     const tx=this.text(W/2,y,label,16,'#061b27').setOrigin(.5);this.overlay.add([bg,tx]);bg.on('pointerdown',()=>{this.initAudio();this.tone(650,.13,.09);callback();});return bg;
   }
-  private menu(mode:'welcome'|'win'|'lose'|'complete'){
+  // A separate cinematic attract screen: no level cards or gameplay HUD competing for attention.
+  private introScreen(){
+    this.started=false;this.ended=false;this.clearOverlay();
+    const base=this.add.rectangle(W/2,H/2,W,H,0x07121f,1);
+    const glow=this.add.circle(W/2,360,144,0x1d7f91,.20);
+    const orb=this.add.circle(W/2,340,104,0x2a8799,.10).setStrokeStyle(2,0x60dbd3,.37);
+    this.overlay.add([base,glow,orb]);
+    const microbes=[
+      {x:116,y:320,r:28,color:0x9bf2df,phase:0},
+      {x:281,y:392,r:34,color:0xffc184,phase:150},
+      {x:225,y:272,r:16,color:0xdbadff,phase:240},
+      {x:92,y:445,r:13,color:0x77bfff,phase:340}
+    ];
+    microbes.forEach((m,i)=>{
+      const group=this.add.container(m.x,m.y);
+      const halo=this.add.circle(0,0,m.r+8,m.color,.09).setStrokeStyle(2,m.color,.55);
+      const core=this.add.circle(0,0,m.r,m.color,.86).setStrokeStyle(2,0xf5ffff,.6);
+      const spots=[this.add.circle(-m.r*.32,-3,Math.max(3,m.r*.12),0x15344a),
+        this.add.circle(m.r*.28,-3,Math.max(3,m.r*.12),0x15344a)];
+      const legs:Phaser.GameObjects.GameObject[]=[];
+      for(let j=0;j<7;j++){
+        const a=Math.PI*2*j/7;
+        legs.push(this.add.circle(Math.cos(a)*(m.r+7),Math.sin(a)*(m.r+7),Math.max(3,m.r*.17),m.color,.88));
+      }
+      group.add([halo,core,...legs,...spots]);this.overlay.add(group);
+      this.tweens.add({targets:group,y:m.y-18-Math.random()*12,x:m.x+(i%2?13:-13),angle:i%2?16:-16,
+        duration:1900+i*310,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});
+    });
+    const eyebrow=this.text(W/2,107,'A LITTLE ARCADE ADVENTURE',12,'#b1e6e5').setOrigin(.5);
+    const brand=this.text(W/2,174,'ENDO',44,'#eafffa').setOrigin(.5);
+    const brand2=this.text(W/2,222,'INVADERS',43,'#7bf3d8').setOrigin(.5);
+    const byline=this.text(W/2,261,'BY ENVOVISION',12,'#b6d2e7').setOrigin(.5);
+    const slogan=this.text(W/2,502,"They don't play by the rules.",17,'#ecfaff').setOrigin(.5);
+    const question=this.text(W/2,535,'Do you?',27,'#ffc386').setOrigin(.5);
+    this.overlay.add([eyebrow,brand,brand2,byline,slogan,question]);
+    const panel=this.add.rectangle(W/2,637,305,63,0x35d5b3).setInteractive({useHandCursor:true});
+    const label=this.text(W/2,637,'TAP TO START',20,'#062b31').setOrigin(.5);
+    this.overlay.add([panel,label]);
+    const hint=this.text(W/2,711,'CHOOSE YOUR LEVEL NEXT',12,'#b9d1e2').setOrigin(.5);
+    this.overlay.add(hint);
+    this.tweens.add({targets:question,scale:1.08,duration:1500,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:glow,alpha:{from:.13,to:.28},scale:1.12,duration:2450,repeat:-1,yoyo:true});
+    panel.on('pointerdown',()=>{
+      this.initAudio();this.soundtrack.setCue('menu');this.menu('select');
+    });
+    this.soundtrack.setCue('menu');
+  }
+  // Focused level select and compact transition screens, with no overlapping slogans.
+  private menu(mode:'select'|'win'|'lose'|'complete'){
     this.clearOverlay();
-    const dim=this.add.rectangle(W/2,H/2,W,H,0x081322,.97);this.overlay.add(dim);
-    const halo=this.add.circle(W/2,194,111,0x1d9e93,.10).setStrokeStyle(1,0x77f6d5,.33);
-    const outer=this.add.circle(W/2,194,83,0x37b8bd,.06).setStrokeStyle(2,0x42d8c6,.35);
-    this.overlay.add([halo,outer]);
-    const title=this.text(W/2,145,mode==='win'?'LEVEL CLEARED':mode==='lose'?'OUTBREAK':mode==='complete'?'MISSION COMPLETE':'ENDO INVADERS',mode==='welcome'?30:25,'#a4ffe9').setOrigin(.5);
-    const subtitle=this.text(W/2,193,mode==='welcome'?"THEY DON'T PLAY BY THE RULES":mode==='lose'?'THE COLONY BROKE THROUGH':mode==='win'?'THE COLONY RETREATS':'YOU DEFENDED THEM ALL',14,mode==='lose'?'#ff9da7':'#ffc889').setOrigin(.5);
-    const levelInfo=this.text(W/2,231,mode==='welcome'?'5 WORLDS · 3 WEAPONS · ONE LAST DEFENSE':('LEVEL '+this.level+'  ·  SCORE '+this.score),12,'#e3f3ff').setOrigin(.5);
-    this.overlay.add([title,subtitle,levelInfo]);
-    // Microbe illustration makes the menus feel like a modern arcade world, rather than a plain form.
-    const bugs=[{x:79,y:197,c:0x91f5de,r:11},{x:309,y:201,c:0xffbb79,r:15},{x:302,y:143,c:0xd9abff,r:7}];
-    bugs.forEach(b=>{const ring=this.add.circle(b.x,b.y,b.r+6,b.c,.11).setStrokeStyle(2,b.c,.7);
-      const core=this.add.circle(b.x,b.y,b.r,b.c,.95);const eye=this.add.circle(b.x-2,b.y-2,2,0x10243b);
-      this.overlay.add([ring,core,eye]);
-      this.tweens.add({targets:[ring,core,eye],y:'-=8',duration:850+b.r*23,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
-    });
-    this.overlay.add(this.text(W/2,277,'CHOOSE YOUR LEVEL',16,'#a4ffe9').setOrigin(.5));
-    const descriptions=['Classic patterns','Fast divers','Swarming clusters','Unpredictable mutants','Boss encounter'];
+    const backdrop=this.add.rectangle(W/2,H/2,W,H,0x091725,1);
+    const accent=this.add.circle(340,105,125,0x1c8b96,.14);
+    const soft=this.add.circle(30,595,111,0x3e608d,.11);
+    this.overlay.add([backdrop,accent,soft]);
+    const isSelect=mode==='select';
+    const title=mode==='win'?'LEVEL CLEARED':mode==='lose'?'OUTBREAK':mode==='complete'?'MISSION COMPLETE':'CHOOSE YOUR LEVEL';
+    const heading=this.text(W/2,isSelect?95:92,title,isSelect?25:28,mode==='lose'?'#ffb6bc':'#a3ffe6').setOrigin(.5);
+    const subtitle=this.text(W/2,isSelect?132:133,isSelect?'Your next challenge awaits':mode==='lose'?'The colony got through. Try again.':
+      mode==='win'?'Well played. Ready for more?':'You made it through every level.',14,'#d7e6f4').setOrigin(.5);
+    this.overlay.add([heading,subtitle]);
+    if(!isSelect){
+      const summary=this.text(W/2,182,'LEVEL '+this.level+'   SCORE '+this.score,16,'#ffc88b').setOrigin(.5);
+      this.overlay.add(summary);
+    }else{
+      const meta=this.text(W/2,179,'UNLOCKED '+this.saveData.unlocked+'/5   ·   BEST SCORES SAVED',12,'#9cc8d8').setOrigin(.5);
+      this.overlay.add(meta);
+    }
+    const names=['Classic formations','Unexpected divers','Swarming organisms','Changing enemies','The final boss'];
     LEVELS.forEach((lvl,i)=>{
-      const y=320+i*57,open=i<this.saveData.unlocked;
-      const bg=this.add.rectangle(W/2,y,334,51,open?0x24465a:0x14283a).setStrokeStyle(1,open?0x65d8c3:0x3c566c);
-      const name=this.text(44,y-9,String(i+1).padStart(2,'0')+'  '+lvl.name,15,open?'#f1ffff':'#8c9fb4');
-      const detail=this.text(88,y+10,open?'BEST '+this.saveData.bests[i]+'  ·  '+descriptions[i]:'LOCKED · '+descriptions[i],11,open?'#b9d8e7':'#8497ab');
-      this.overlay.add([bg,name,detail]);
-      if(open){bg.setInteractive({useHandCursor:true});bg.on('pointerdown',()=>{this.initAudio();this.startLevel(i+1)});}
+      const y=248+i*73,open=i<this.saveData.unlocked;
+      const bg=this.add.rectangle(W/2,y,328,65,open?0x1a3b4a:0x132537).setStrokeStyle(1,open?0x4ab7ae:0x31475a);
+      const number=this.text(44,y-14,'0'+(i+1),14,open?'#65e1ce':'#8295ac');
+      const name=this.text(83,y-14,lvl.name,17,open?'#f0fcff':'#8c9daf');
+      const desc=this.text(83,y+10,open?'BEST '+this.saveData.bests[i]+'  ·  '+names[i]:'LOCKED  ·  '+names[i],12,open?'#c5dae6':'#8092a7');
+      this.overlay.add([bg,number,name,desc]);
+      if(open){
+        bg.setInteractive({useHandCursor:true});
+        bg.on('pointerdown',()=>{this.initAudio();this.startLevel(i+1);});
+      }
     });
-    if(mode==='win'&&this.level<5)this.button(631,'NEXT LEVEL  →',()=>this.startLevel(this.level+1),295);
-    else if(mode==='lose')this.button(631,'TRY AGAIN',()=>this.startLevel(this.level),295);
-    else if(mode==='complete')this.button(631,'PLAY AGAIN',()=>this.startLevel(1),295);
-    else this.button(631,'START LEVEL 1',()=>this.startLevel(1),295);
-    const soundBg=this.add.rectangle(W/2,691,234,43,0x263e53).setStrokeStyle(1,0x89c7cf).setInteractive({useHandCursor:true});
-    const soundTx=this.text(W/2,691,'♪  PLAY SOUND PREVIEW',13,'#e8ffff').setOrigin(.5);
-    this.overlay.add([soundBg,soundTx]);soundBg.on('pointerdown',()=>this.audioTest());
-    this.overlay.add(this.text(W/2,749,'PROGRESS SAVED ON THIS DEVICE',10,'#aec7d8').setOrigin(.5));
-    this.tweens.add({targets:halo,scale:1.13,alpha:.4,duration:1800,yoyo:true,repeat:-1});
+    let label='PLAY LEVEL 1',target=1;
+    if(mode==='win'&&this.level<5){label='NEXT LEVEL';target=this.level+1;}
+    else if(mode==='lose'){label='RETRY LEVEL';target=this.level;}
+    else if(mode==='complete'){label='PLAY AGAIN';target=1;}
+    else if(mode==='win'){label='PLAY AGAIN';target=1;}
+    this.button(667,label,()=>this.startLevel(target),315);
+    const back=this.text(W/2,737,'BACK TO INTRO',13,'#b6d6e0').setOrigin(.5).setInteractive({useHandCursor:true});
+    back.on('pointerdown',()=>this.introScreen());this.overlay.add(back);
     this.soundtrack.setCue(mode==='win'?'win':mode==='lose'?'lose':mode==='complete'?'complete':'menu');
   }
   private clearWorld(){
-    this.enemies.forEach(e=>e.node.destroy());this.shots.forEach(s=>s.obj.destroy());this.particles.forEach(p=>p.obj.destroy());this.drips.forEach(d=>d.obj.destroy());
-    this.enemies=[];this.shots=[];this.particles=[];this.drips=[];
+    this.enemies.forEach(e=>e.node.destroy());this.shots.forEach(s=>s.obj.destroy());this.particles.forEach(p=>p.obj.destroy());this.glass.clear();
+    this.enemies=[];this.shots=[];this.particles=[];
   }
   private startLevel(n:number){
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
@@ -188,28 +245,19 @@ class Game extends Phaser.Scene{
     if(this.weapon===2)this.noise(.045,.018);
   }
   private splash(x:number,y:number,color:number,big=false){
-    this.tone(big?95:140,.24,big?.11:.075,'sawtooth');this.noise(big?.32:.13,big?.10:.042);
-    const n=big?76:36;
-    for(let i=0;i<n;i++){
-      const p=this.add.circle(x,y,Phaser.Math.Between(3,big?13:8),color,Math.random()*.25+.58);
-      const a=Math.random()*Math.PI*2,s=Math.random()*(big?270:170)+35;
-      this.particles.push({obj:p,vx:Math.cos(a)*s,vy:Math.sin(a)*s,ttl:.55+Math.random()*.7});
+    // Every kill gets a brief impact in the game world, but glass is only
+    // dirtied occasionally for special hits (and always for the final boss).
+    this.tone(big?95:140,.24,big?.11:.075,'sawtooth');
+    this.noise(big?.32:.13,big?.10:.042);
+    const count=big?45:14;
+    for(let i=0;i<count;i++){
+      const p=this.add.circle(x,y,Phaser.Math.Between(2,big?11:6),color,Math.random()*.25+.60);
+      const angle=Math.random()*Math.PI*2,speed=Math.random()*(big?240:120)+25;
+      this.particles.push({obj:p,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,ttl:.3+Math.random()*.55});
     }
-    // Translucent slime on the game glass, slowly dripping down the viewport.
-    if(this.level>=1||big){
-      const count=big?15:Math.min(10,3+this.level);
-      for(let i=0;i<count;i++){
-        const sx=Phaser.Math.Clamp(x+Phaser.Math.Between(-65,65),12,W-12);
-        const yy=Phaser.Math.Clamp(y+Phaser.Math.Between(-22,30),163,620);
-        const length=Phaser.Math.Between(55,big?205:140);
-        const g=this.add.graphics().setDepth(65);
-        const width=Phaser.Math.Between(24,big?65:46),tail=Phaser.Math.Between(7,15);
-        g.fillStyle(color,big?.65:.47);g.fillEllipse(sx,yy,width,Phaser.Math.Between(18,30));
-        g.fillRoundedRect(sx-tail/2,yy,tail,length,tail/2);g.fillCircle(sx,yy+length,tail/2+3);
-        g.lineStyle(2,0xffffff,.34);g.strokeEllipse(sx,yy,width*.75,12);
-        this.drips.push({obj:g,ttl:big?8:6.4,max:big?8:6.4,speed:big?34:24});
-      }
-    }
+    // A notable splat is intentionally rare; ordinary shots never coat the glass.
+    const special=big||(this.level>=2&&Math.random()<(this.level===2?.07:.11));
+    if(special)this.glass.trigger(x,y,color,big);
   }
   private hit(e:Enemy,damage:number){
     if(!e.alive)return;e.hp-=damage;
@@ -279,11 +327,10 @@ class Game extends Phaser.Scene{
       }
     }
     for(const p of this.particles){p.ttl-=dt;p.obj.x+=p.vx*dt;p.obj.y+=p.vy*dt;p.vy+=230*dt;p.obj.setAlpha(Math.max(0,p.ttl));if(p.ttl<=0)p.obj.destroy();}
-    for(const d of this.drips){d.ttl-=dt;d.obj.y+=d.speed*dt;d.obj.setAlpha(Math.max(0,Math.min(1,d.ttl/2, d.max-d.ttl)));if(d.ttl<=0)d.obj.destroy();}
+    this.glass.update(dt);
     this.enemies=this.enemies.filter(e=>e.alive);
     this.shots=this.shots.filter(s=>s.obj.active);
     this.particles=this.particles.filter(p=>p.ttl>0);
-    this.drips=this.drips.filter(d=>d.ttl>0);
     const neutralized=this.cleared;
     this.progressLabel.setText(neutralized+' / '+cfg.quota+' INVADERS RESOLVED');
     if(this.cleared>=cfg.quota){this.finish(true);return;}
