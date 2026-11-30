@@ -14,7 +14,7 @@ const SAVE='endo-invaders-progress-v1';
 type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
-type Drip={obj:Phaser.GameObjects.Graphics;ttl:number;speed:number};
+type Drip={obj:Phaser.GameObjects.Graphics;ttl:number;speed:number;max:number};
 type Save={unlocked:number;bests:number[];total:number};
 function loadSave():Save{try{const raw=localStorage.getItem(SAVE);if(raw){const v=JSON.parse(raw) as Save;return {unlocked:Math.min(5,Math.max(1,v.unlocked||1)),bests:Array.from({length:5},(_,i)=>Number(v.bests?.[i])||0),total:v.total||0};}}catch{}return {unlocked:1,bests:[0,0,0,0,0],total:0};}
 class Game extends Phaser.Scene{
@@ -27,10 +27,10 @@ class Game extends Phaser.Scene{
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
   private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
   private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
-  private audio?:AudioContext;private muted=false;
+  private audio?:AudioContext;private muted=false;private musicTime=0;private musicStep=0;private musicMode='menu';private bassGain=.065;
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
-    const t=this.add.text(x,y,value,{fontFamily:'monospace',fontSize:size+'px',fontStyle:'bold',color});
+    const t=this.add.text(x,y,value,{fontFamily:'Arial, sans-serif',fontSize:size+'px',fontStyle:'bold',color});
     t.setResolution(3);return t;
   }
   create(){
@@ -44,7 +44,7 @@ class Game extends Phaser.Scene{
     this.meter=this.add.rectangle(20,107,350,8,0x6aebb0).setOrigin(0,.5);
     this.text(20,121,'DEFENSE',11,'#a8c6df');
     this.soundLabel=this.text(W-17,120,'SOUND ON ♪',12,'#9bffe6').setOrigin(1,0).setInteractive({useHandCursor:true});
-    this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');if(!this.muted)this.audioTest();});
+    this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');if(!this.muted){this.audioTest();this.musicTime=0;} });
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',12,'#c9dded').setOrigin(.5);
     this.add.rectangle(W/2,684,W-25,1,0x526680);
     this.pen=this.add.graphics();this.player=this.add.container(W/2,628,[this.pen]);
@@ -53,9 +53,9 @@ class Game extends Phaser.Scene{
       const bg=this.add.rectangle(x,722,112,65,0x182940).setStrokeStyle(2,0x527a95).setInteractive({useHandCursor:true});
       this.buttons.push(bg);bg.on('pointerdown',()=>this.switchWeapon(i));
       this.text(x,708,['1 · ENDO FILE','2 · AIR','3 · CARPULE'][i],12).setOrigin(.5);
-      this.text(x,736,['CONTACT ONLY','MULTI-SPRAY','TRIPLE SHOT'][i],10,'#b7d6ef').setOrigin(.5);
+      this.text(x,736,['CLOSE COMBAT','TWIN SPRAY','DOUBLE SHOT'][i],11,'#e1efff').setOrigin(.5);
     });
-    this.weaponLabel=this.text(W/2,662,'AIR · MULTI-SPRAY',12,'#9bffe6').setOrigin(.5);
+    this.weaponLabel=this.text(W/2,662,'AIR · TWIN SPRAY',13,'#9bffe6').setOrigin(.5);
     this.text(W/2,769,'DRAG TO MOVE · TAP A WEAPON BELOW',10,'#afc6db').setOrigin(.5);
     this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{if(this.started&&!this.ended&&p.isDown&&p.y<683)this.targetX=Phaser.Math.Clamp(p.x,20,W-20);});
     this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&p.y<683)this.targetX=Phaser.Math.Clamp(p.x,20,W-20);});
@@ -96,37 +96,87 @@ class Game extends Phaser.Scene{
     const src=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter();filter.type='lowpass';filter.frequency.value=1650;
     src.buffer=buffer;gain.gain.value=volume;src.connect(filter);filter.connect(gain);gain.connect(c.destination);src.start();
   }
-  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');[440,550,660,880].forEach((n,i)=>this.time.delayedCall(i*100,()=>this.tone(n,.17,.095,'square')));}
+  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');[440,554,659,880].forEach((n,i)=>this.time.delayedCall(i*135,()=>this.tone(n,.18,.085,'triangle')));}
+  // Original arcade score: composed as four short phrases with an evolving minor-key outbreak variation.
+  // Notes are synthesized live via Web Audio, not loaded from any existing copyrighted composition.
+  private noteAt(freq:number,dur:number,when:number,vol:number,type:OscillatorType='triangle'){
+    if(this.muted||!this.audio||this.audio.state!=='running')return;
+    const c=this.audio,o=c.createOscillator(),g=c.createGain(),filter=c.createBiquadFilter();
+    filter.type='lowpass';filter.frequency.value=type==='sawtooth'?850:2100;
+    o.type=type;o.frequency.value=freq;
+    g.gain.setValueAtTime(.0001,when);
+    g.gain.exponentialRampToValueAtTime(Math.max(.003,vol),when+.015);
+    g.gain.exponentialRampToValueAtTime(.0001,when+dur);
+    o.connect(filter);filter.connect(g);g.connect(c.destination);
+    o.start(when);o.stop(when+dur+.025);
+  }
+  private musicTick(){
+    if(!this.audio||this.audio.state!=='running'||this.muted)return;
+    const danger=this.started&&(this.integrity<44||this.level===5);
+    const mode=danger?'danger':this.started?'play':'menu';
+    if(this.musicMode!==mode){this.musicMode=mode;this.musicStep=0;this.musicTime=this.audio.currentTime+.03;}
+    const tempo=mode==='danger'?79:mode==='play'?126:108;
+    const beat=60/tempo/2; // eighth notes
+    const cheerful=[330,392,440,523,494,440,392,330,294,349,392,494,440,392,349,294,
+      330,392,523,587,523,440,392,330,349,440,523,659,587,523,440,392];
+    const tension=[196,0,233,220,196,0,185,175,164,0,196,185,146,0,164,175,
+      196,0,220,233,262,0,233,220,185,0,175,164,146,0,131,147];
+    const melody=mode==='danger'?tension:cheerful;
+    const bass=mode==='danger'?[65.41,58.27,55,49]:[82.41,73.42,87.31,98];
+    const chord=mode==='danger'?[130.81,116.54,110,98]:[164.81,146.83,174.61,196];
+    while(this.musicTime<this.audio.currentTime+.2){
+      const step=this.musicStep%32,bar=Math.floor(step/8),freq=melody[step];
+      if(freq)this.noteAt(freq,beat*.88,this.musicTime,mode==='danger'?.055:.062,mode==='danger'?'sine':'triangle');
+      if(step%4===0){
+        this.noteAt(bass[bar],beat*3.4,this.musicTime,mode==='danger'?.105:.075,mode==='danger'?'sawtooth':'sine');
+        this.noteAt(chord[bar],beat*2.7,this.musicTime,.018,'triangle');
+      }
+      if(step%8===4)this.noteAt(bass[bar]*2,beat*1.6,this.musicTime,.034,'sine');
+      this.musicStep++;this.musicTime+=beat;
+    }
+  }
   private clearOverlay(){this.overlay.removeAll(true);this.overlay.setVisible(true);}
   private button(y:number,label:string,callback:()=>void,width=260){
-    const bg=this.add.rectangle(W/2,y,width,46,0x43d9b2).setStrokeStyle(2,0xd1fff3).setInteractive({useHandCursor:true});
-    const tx=this.text(W/2,y,label,15,'#061b27').setOrigin(.5);this.overlay.add([bg,tx]);bg.on('pointerdown',()=>{this.initAudio();this.tone(650,.13,.09);callback();});return bg;
+    const bg=this.add.rectangle(W/2,y,width,49,0x35d7b4).setStrokeStyle(2,0xd1fff3).setInteractive({useHandCursor:true});
+    const tx=this.text(W/2,y,label,16,'#061b27').setOrigin(.5);this.overlay.add([bg,tx]);bg.on('pointerdown',()=>{this.initAudio();this.tone(650,.13,.09);callback();});return bg;
   }
   private menu(mode:'welcome'|'win'|'lose'|'complete'){
     this.clearOverlay();
-    const dim=this.add.rectangle(W/2,H/2,W,H,0x071120,.96);this.overlay.add(dim);
-    const frame=this.add.rectangle(W/2,398,355,665,0x11223b,.96).setStrokeStyle(2,0x47d7b1);this.overlay.add(frame);
-    const title=this.text(W/2,148,mode==='win'?'LEVEL CLEARED!':mode==='lose'?'OUTBREAK!':mode==='complete'?'ALL LEVELS CLEARED!':'ENDO INVADERS',mode==='welcome'?27:22,'#95ffe0').setOrigin(.5);this.overlay.add(title);
-    const subtitle=this.text(W/2,186,mode==='welcome'?"THEY DON'T PLAY BY THE RULES":mode==='lose'?'TRY ANOTHER APPROACH':mode==='win'?'THE COLONY RETREATS':'YOU DEFENDED THEM ALL',12,'#f3c58a').setOrigin(.5);this.overlay.add(subtitle);
-    const best=this.text(W/2,220,'TOTAL SCORE '+this.saveData.total+'  ·  UNLOCKED '+this.saveData.unlocked+'/5',11,'#b9d1e8').setOrigin(.5);this.overlay.add(best);
-    if(mode!=='welcome'){const sc=this.text(W/2,253,'LEVEL '+this.level+' · SCORE '+this.score+' · BEST '+this.saveData.bests[this.level-1],12,'#e1f9ff').setOrigin(.5);this.overlay.add(sc);}
-    const info=this.text(W/2,290,'SELECT LEVEL',14,'#9bffe6');info.setOrigin(.5);this.overlay.add(info);
-    const names=['THE CLASSICS','BREAK FORMATION','CLUSTER ATTACK','MUTATIONS','THE OUTBREAK'];
-    names.forEach((name,i)=>{
-      const y=332+i*48,open=i<this.saveData.unlocked;
-      const bg=this.add.rectangle(W/2,y,309,42,open?0x25445d:0x19283b).setStrokeStyle(1,open?0x6bbcae:0x526174);
-      const tx=this.text(W/2,y,(i+1)+'. '+(open?name:'LOCKED · '+name),12,open?'#e7fbff':'#8fa2b8').setOrigin(.5);
-      this.overlay.add([bg,tx]);if(open){bg.setInteractive({useHandCursor:true});bg.on('pointerdown',()=>{this.initAudio();this.startLevel(i+1)});}
+    const dim=this.add.rectangle(W/2,H/2,W,H,0x081322,.97);this.overlay.add(dim);
+    const halo=this.add.circle(W/2,194,111,0x1d9e93,.10).setStrokeStyle(1,0x77f6d5,.33);
+    const outer=this.add.circle(W/2,194,83,0x37b8bd,.06).setStrokeStyle(2,0x42d8c6,.35);
+    this.overlay.add([halo,outer]);
+    const title=this.text(W/2,145,mode==='win'?'LEVEL CLEARED':mode==='lose'?'OUTBREAK':mode==='complete'?'MISSION COMPLETE':'ENDO INVADERS',mode==='welcome'?30:25,'#a4ffe9').setOrigin(.5);
+    const subtitle=this.text(W/2,193,mode==='welcome'?"THEY DON'T PLAY BY THE RULES":mode==='lose'?'THE COLONY BROKE THROUGH':mode==='win'?'THE COLONY RETREATS':'YOU DEFENDED THEM ALL',14,mode==='lose'?'#ff9da7':'#ffc889').setOrigin(.5);
+    const levelInfo=this.text(W/2,231,mode==='welcome'?'5 WORLDS · 3 WEAPONS · ONE LAST DEFENSE':('LEVEL '+this.level+'  ·  SCORE '+this.score),12,'#e3f3ff').setOrigin(.5);
+    this.overlay.add([title,subtitle,levelInfo]);
+    // Microbe illustration makes the menus feel like a modern arcade world, rather than a plain form.
+    const bugs=[{x:79,y:197,c:0x91f5de,r:11},{x:309,y:201,c:0xffbb79,r:15},{x:302,y:143,c:0xd9abff,r:7}];
+    bugs.forEach(b=>{const ring=this.add.circle(b.x,b.y,b.r+6,b.c,.11).setStrokeStyle(2,b.c,.7);
+      const core=this.add.circle(b.x,b.y,b.r,b.c,.95);const eye=this.add.circle(b.x-2,b.y-2,2,0x10243b);
+      this.overlay.add([ring,core,eye]);
+      this.tweens.add({targets:[ring,core,eye],y:'-=8',duration:850+b.r*23,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     });
-    if(mode==='win'&&this.level<5)this.button(615,'NEXT LEVEL →',()=>this.startLevel(this.level+1));
-    else if(mode==='lose')this.button(615,'RETRY LEVEL',()=>this.startLevel(this.level));
-    else if(mode==='complete')this.button(615,'PLAY AGAIN',()=>this.startLevel(1));
-    else this.button(615,'START LEVEL 1',()=>this.startLevel(1));
-    const soundBg=this.add.rectangle(W/2,681,190,34,0x243b52).setStrokeStyle(1,0x7ca7b6).setInteractive({useHandCursor:true});
-    const soundTx=this.text(W/2,681,'♪ TEST SOUND',13,'#e6ffff').setOrigin(.5);this.overlay.add([soundBg,soundTx]);
-    soundBg.on('pointerdown',()=>this.audioTest());
-    const tip=this.text(W/2,726,'Progress saved on this browser',10,'#a8c5d8').setOrigin(.5);this.overlay.add(tip);
-    this.tweens.add({targets:title,alpha:{from:.65,to:1},duration:800,yoyo:true,repeat:-1});
+    this.overlay.add(this.text(W/2,277,'CHOOSE YOUR LEVEL',16,'#a4ffe9').setOrigin(.5));
+    const descriptions=['Classic patterns','Fast divers','Swarming clusters','Unpredictable mutants','Boss encounter'];
+    LEVELS.forEach((lvl,i)=>{
+      const y=320+i*57,open=i<this.saveData.unlocked;
+      const bg=this.add.rectangle(W/2,y,334,51,open?0x24465a:0x14283a).setStrokeStyle(1,open?0x65d8c3:0x3c566c);
+      const name=this.text(44,y-9,String(i+1).padStart(2,'0')+'  '+lvl.name,15,open?'#f1ffff':'#8c9fb4');
+      const detail=this.text(88,y+10,open?'BEST '+this.saveData.bests[i]+'  ·  '+descriptions[i]:'LOCKED · '+descriptions[i],11,open?'#b9d8e7':'#8497ab');
+      this.overlay.add([bg,name,detail]);
+      if(open){bg.setInteractive({useHandCursor:true});bg.on('pointerdown',()=>{this.initAudio();this.startLevel(i+1)});}
+    });
+    if(mode==='win'&&this.level<5)this.button(631,'NEXT LEVEL  →',()=>this.startLevel(this.level+1),295);
+    else if(mode==='lose')this.button(631,'TRY AGAIN',()=>this.startLevel(this.level),295);
+    else if(mode==='complete')this.button(631,'PLAY AGAIN',()=>this.startLevel(1),295);
+    else this.button(631,'START LEVEL 1',()=>this.startLevel(1),295);
+    const soundBg=this.add.rectangle(W/2,691,234,43,0x263e53).setStrokeStyle(1,0x89c7cf).setInteractive({useHandCursor:true});
+    const soundTx=this.text(W/2,691,'♪  PLAY SOUND PREVIEW',13,'#e8ffff').setOrigin(.5);
+    this.overlay.add([soundBg,soundTx]);soundBg.on('pointerdown',()=>this.audioTest());
+    this.overlay.add(this.text(W/2,749,'PROGRESS SAVED ON THIS DEVICE',10,'#aec7d8').setOrigin(.5));
+    this.tweens.add({targets:halo,scale:1.13,alpha:.4,duration:1800,yoyo:true,repeat:-1});
+    this.musicMode='menu';this.musicStep=0;
   }
   private clearWorld(){
     this.enemies.forEach(e=>e.node.destroy());this.shots.forEach(s=>s.obj.destroy());this.particles.forEach(p=>p.obj.destroy());this.drips.forEach(d=>d.obj.destroy());
@@ -137,11 +187,11 @@ class Game extends Phaser.Scene{
     this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
-    this.switchWeapon(1);this.tone(730,.25,.085);
+    this.switchWeapon(1);this.tone(730,.25,.085);this.musicMode='play';this.musicStep=0;
   }
   private switchWeapon(n:number){
     this.weapon=n;this.drawWeapon();
-    this.weaponLabel.setText(['ENDO FILE · DIRECT HIT','AIR · MULTI-SPRAY','CARPULE · TRIPLE SHOT'][n]);
+    this.weaponLabel.setText(['ENDO FILE · DIRECT HIT','AIR · TWIN SPRAY','CARPULE · DOUBLE SHOT'][n]);
     this.buttons.forEach((b,i)=>b.setStrokeStyle(i===n?3:2,i===n?0x9bffe6:0x527a95));
     this.tone(390+n*135,.10,.043,'triangle');
   }
@@ -162,36 +212,38 @@ class Game extends Phaser.Scene{
       for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,this.player.y)<72)this.hit(e,12);
       return;
     }
-    const interval=this.weapon===1?125:430;
+    const interval=this.weapon===1?190:530;
     if(time-this.lastShot<interval)return;
     this.lastShot=time;
-    const offsets=this.weapon===1?[-14,0,14]:[-11,0,11];
+    const offsets=[-9,9];
     offsets.forEach((offset,i)=>{
       const obj=this.add.circle(this.player.x+offset,this.player.y-42,this.weapon===1?3.5:5,this.weapon===1?0x9effe1:0xffa4a4);
-      this.shots.push({obj,vx:(i-1)*(this.weapon===1?65:85),vy:this.weapon===1?-575:-870,damage:this.weapon===1?1.5:5});
+      this.shots.push({obj,vx:(i===0?-1:1)*(this.weapon===1?36:24),vy:this.weapon===1?-565:-785,damage:this.weapon===1?.65:2.5});
     });
-    this.tone(this.weapon===1?540:170,this.weapon===1?.06:.17,this.weapon===1?.035:.10,this.weapon===1?'triangle':'sawtooth');
+    this.tone(this.weapon===1?540:170,this.weapon===1?.06:.17,this.weapon===1?.043:.12,this.weapon===1?'triangle':'sawtooth');
     if(this.weapon===2)this.noise(.045,.018);
   }
   private splash(x:number,y:number,color:number,big=false){
     this.tone(big?95:140,.24,big?.11:.075,'sawtooth');this.noise(big?.32:.13,big?.10:.042);
-    const n=big?45:20;
+    const n=big?76:36;
     for(let i=0;i<n;i++){
       const p=this.add.circle(x,y,Phaser.Math.Between(3,big?13:8),color,Math.random()*.25+.58);
       const a=Math.random()*Math.PI*2,s=Math.random()*(big?270:170)+35;
       this.particles.push({obj:p,vx:Math.cos(a)*s,vy:Math.sin(a)*s,ttl:.55+Math.random()*.7});
     }
     // Translucent slime on the game glass, slowly dripping down the viewport.
-    if(this.level>=2||big){
-      const count=big?8:Math.min(5,Math.floor(this.level/2)+1);
+    if(this.level>=1||big){
+      const count=big?15:Math.min(10,3+this.level);
       for(let i=0;i<count;i++){
         const sx=Phaser.Math.Clamp(x+Phaser.Math.Between(-65,65),12,W-12);
         const yy=Phaser.Math.Clamp(y+Phaser.Math.Between(-22,30),163,620);
-        const length=Phaser.Math.Between(30,big?165:95);
+        const length=Phaser.Math.Between(55,big?205:140);
         const g=this.add.graphics().setDepth(65);
-        g.fillStyle(color,big?.35:.22);g.fillEllipse(sx,yy,Phaser.Math.Between(20,39),Phaser.Math.Between(12,21));
-        g.fillRoundedRect(sx-4,yy,8,length,4);g.fillCircle(sx,yy+length,Phaser.Math.Between(4,8));
-        this.drips.push({obj:g,ttl:3.2,speed:big?13:7});
+        const width=Phaser.Math.Between(24,big?65:46),tail=Phaser.Math.Between(7,15);
+        g.fillStyle(color,big?.65:.47);g.fillEllipse(sx,yy,width,Phaser.Math.Between(18,30));
+        g.fillRoundedRect(sx-tail/2,yy,tail,length,tail/2);g.fillCircle(sx,yy+length,tail/2+3);
+        g.lineStyle(2,0xffffff,.34);g.strokeEllipse(sx,yy,width*.75,12);
+        this.drips.push({obj:g,ttl:big?8:6.4,max:big?8:6.4,speed:big?34:24});
       }
     }
   }
@@ -217,6 +269,7 @@ class Game extends Phaser.Scene{
     this.persist();this.menu(success?(this.level===5?'complete':'win'):'lose');
   }
   update(_time:number,delta:number){
+    this.musicTick();
     if(!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
     const key=this.keyboard;
@@ -259,7 +312,7 @@ class Game extends Phaser.Scene{
       }
     }
     for(const p of this.particles){p.ttl-=dt;p.obj.x+=p.vx*dt;p.obj.y+=p.vy*dt;p.vy+=230*dt;p.obj.setAlpha(Math.max(0,p.ttl));if(p.ttl<=0)p.obj.destroy();}
-    for(const d of this.drips){d.ttl-=dt;d.obj.y+=d.speed*dt;d.obj.setAlpha(Math.max(0,Math.min(1,d.ttl/1.5)));if(d.ttl<=0)d.obj.destroy();}
+    for(const d of this.drips){d.ttl-=dt;d.obj.y+=d.speed*dt;d.obj.setAlpha(Math.max(0,Math.min(1,d.ttl/2, d.max-d.ttl)));if(d.ttl<=0)d.obj.destroy();}
     this.enemies=this.enemies.filter(e=>e.alive);
     this.shots=this.shots.filter(s=>s.obj.active);
     this.particles=this.particles.filter(p=>p.ttl>0);
