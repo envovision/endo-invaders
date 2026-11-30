@@ -234,18 +234,20 @@ class Game extends Phaser.Scene{
 
     const title1=this.text(W/2,226,'ENDO',52,'#efffff').setOrigin(.5);
     const title2=this.text(W/2,280,'INVADERS',46,'#86f4d8').setOrigin(.5);
-    const line=this.add.rectangle(W/2,326,82,2,0x82f4db,.72);
+    const gamescape=this.text(W/2,329,'A GAMESCAPE',20,'#dbfff4').setOrigin(.5);
+    const line=this.add.rectangle(W/2,360,104,2,0x82f4db,.72);
     const slogan=this.text(W/2,438,"THEY DON'T PLAY BY THE RULES.",18,'#e5f7fb').setOrigin(.5);
     const question=this.text(W/2,483,'DO YOU?',32,'#ffc58a').setOrigin(.5);
     const earIcon=this.text(32,582,'◉',19,'#a4e7df').setOrigin(.5);
     const earphones=this.text(W/2+3,582,'USE EARPHONES FOR BEST EFFECTS',15,'#e1f3f5').setOrigin(.5);
     const panel=this.add.rectangle(W/2,660,354,66,0x49d8b8).setStrokeStyle(1,0xc0fff0).setInteractive({useHandCursor:true});
     const label=this.text(W/2,660,'TAP TO ENTER',20,'#09242b').setOrigin(.5);
-    this.overlay.add([title1,title2,line,slogan,question,earIcon,earphones,panel,label]);
-    title1.setAlpha(0);title2.setAlpha(0);line.setAlpha(0);slogan.setAlpha(0);question.setAlpha(0);
+    this.overlay.add([title1,title2,gamescape,line,slogan,question,earIcon,earphones,panel,label]);
+    title1.setAlpha(0);title2.setAlpha(0);gamescape.setAlpha(0);line.setAlpha(0);slogan.setAlpha(0);question.setAlpha(0);
     earIcon.setAlpha(0);earphones.setAlpha(0);panel.setAlpha(0);label.setAlpha(0);
     this.tweens.add({targets:[title1,title2],alpha:1,y:'-=7',duration:850,delay:170,ease:'Sine.easeOut'});
-    this.tweens.add({targets:line,alpha:.8,scaleX:1.55,duration:800,delay:710,ease:'Sine.easeOut'});
+    this.tweens.add({targets:gamescape,alpha:1,duration:760,delay:650,ease:'Sine.easeOut'});
+    this.tweens.add({targets:line,alpha:.8,scaleX:1.35,duration:800,delay:910,ease:'Sine.easeOut'});
     this.tweens.add({targets:slogan,alpha:1,duration:750,delay:950});
     this.tweens.add({targets:question,alpha:1,y:'-=9',duration:690,delay:1800,ease:'Sine.easeOut',
       onComplete:()=>{if(question.active)this.tweens.add({targets:question,scale:1.055,duration:1700,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});}});
