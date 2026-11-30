@@ -16,8 +16,8 @@ const SAVE='endo-invaders-progress-v1';
 type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
-type Save={unlocked:number;bests:number[];total:number};
-function loadSave():Save{try{const raw=localStorage.getItem(SAVE);if(raw){const v=JSON.parse(raw) as Save;return {unlocked:Math.min(5,Math.max(1,v.unlocked||1)),bests:Array.from({length:5},(_,i)=>Number(v.bests?.[i])||0),total:v.total||0};}}catch{}return {unlocked:1,bests:[0,0,0,0,0],total:0};}
+type Save={unlocked:number;bests:number[];lasts:number[];total:number};
+function loadSave():Save{try{const raw=localStorage.getItem(SAVE);if(raw){const v=JSON.parse(raw) as Save;return {unlocked:Math.min(5,Math.max(1,v.unlocked||1)),bests:Array.from({length:5},(_,i)=>Number(v.bests?.[i])||0),lasts:Array.from({length:5},(_,i)=>Number(v.lasts?.[i])||0),total:v.total||0};}}catch{}return {unlocked:1,bests:[0,0,0,0,0],lasts:[0,0,0,0,0],total:0};}
 class Game extends Phaser.Scene{
   private enemies:Enemy[]=[];private shots:Shot[]=[];private particles:Particle[]=[];private glass!:GlassSlime;
   private player!:Phaser.GameObjects.Container;private pen!:Phaser.GameObjects.Graphics;private scoreLabel!:Phaser.GameObjects.Text;
@@ -306,8 +306,8 @@ class Game extends Phaser.Scene{
     this.tweens.add({targets:second,alpha:1,duration:520,delay:1250});
     this.tweens.add({targets:score,alpha:1,duration:440,delay:1650});
     this.tweens.add({targets:halo,scale:1.13,alpha:.22,duration:1600,yoyo:true,repeat:-1});
-    back.on('pointerdown',()=>this.introScreen());
-    this.outbreakReturn=this.time.delayedCall(5600,()=>this.introScreen());
+    back.on('pointerdown',()=>this.menu('select'));
+    this.outbreakReturn=this.time.delayedCall(5600,()=>this.menu('select'));
     this.soundtrack.setCue('lose');
   }
   // Focused level select and compact transition screens, with no overlapping slogans.
@@ -336,7 +336,8 @@ class Game extends Phaser.Scene{
       const bg=this.add.rectangle(W/2,y,364,65,open?0x1a3b4a:0x132537).setStrokeStyle(1,open?0x4ab7ae:0x31475a);
       const number=this.text(24,y-14,'0'+(i+1),16,open?'#65e1ce':'#8295ac');
       const name=this.text(66,y-14,lvl.name,18,open?'#f0fcff':'#8c9daf');
-      const desc=this.text(66,y+11,open?'BEST '+this.saveData.bests[i]+'  ·  '+names[i]:'LOCKED  ·  '+names[i],14,open?'#c5dae6':'#8092a7');
+      const detail=open?(this.saveData.lasts[i]>0?'LAST '+this.saveData.lasts[i]+'  ·  BEST '+this.saveData.bests[i]:'BEST '+this.saveData.bests[i]+'  ·  '+names[i]):'LOCKED  ·  '+names[i];
+      const desc=this.text(66,y+11,detail,14,open?'#c5dae6':'#8092a7');
       this.overlay.add([bg,number,name,desc]);
       if(open){
         bg.setInteractive({useHandCursor:true});
@@ -518,6 +519,7 @@ class Game extends Phaser.Scene{
     if(this.level===4&&!e.split&&Math.random()<.33&&this.cleared<LEVELS[this.level-1].quota){this.spawnEnemy(x-18,y,0,false,true,e.group);this.spawnEnemy(x+18,y,3,false,true,e.group);}
   }
   private persist(){
+    this.saveData.lasts[this.level-1]=this.score;
     this.saveData.bests[this.level-1]=Math.max(this.saveData.bests[this.level-1],this.score);
     this.saveData.total=Math.max(this.saveData.total,this.score);
     try{localStorage.setItem(SAVE,JSON.stringify(this.saveData))}catch{}
@@ -554,7 +556,7 @@ class Game extends Phaser.Scene{
           for(let i=0;i<3;i++)this.spawnEnemy(115+i*80,176,i===1?3:4,false,true,gid);}
         this.lastVolley=this.timeInLevel;
       }
-    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>cfg.spawn*(this.level===1?3.5:3.5)){
+    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.level===1&&this.spawned===0?.55:cfg.spawn*3.5)){
       this.spawnGroup();
     }
     this.shoot(this.clock);
