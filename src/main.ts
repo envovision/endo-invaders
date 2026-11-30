@@ -33,6 +33,8 @@ class Game extends Phaser.Scene{
   private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
   private hitsInRow=0;private lastKillTime=0;private aggression=0;private groupSerial=0;private lastVolley=0;
   private bossDeathPending=false;
+  // Auto-fire is active while the player is actually steering, not when left unattended.
+  private lastPlayerActivity=-10000;
   private audio?:AudioContext;private muted=false;private soundtrack=new MusicDirector();
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
@@ -64,8 +66,8 @@ class Game extends Phaser.Scene{
     });
     this.weaponLabel=this.text(W/2,680,'AIR · TWIN SPRAY',14,'#b7ffe9').setOrigin(.5).setDepth(4);
     this.text(W/2,769,'DRAG TO MOVE · SELECT A WEAPON',12,'#afc6db').setOrigin(.5);
-    this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{if(this.started&&!this.ended&&p.isDown&&p.y<683)this.targetX=Phaser.Math.Clamp(p.x,20,W-20);});
-    this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&p.y<683)this.targetX=Phaser.Math.Clamp(p.x,20,W-20);});
+    this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{if(this.started&&!this.ended&&p.isDown&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
+    this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
     if(this.input.keyboard)this.keyboard=this.input.keyboard.addKeys({left:'A',right:'D',one:'ONE',two:'TWO',three:'THREE'}) as typeof this.keyboard;
     this.overlay=this.add.container(0,0).setDepth(100);
     this.glass=new GlassSlime(this,W,H);
@@ -363,13 +365,14 @@ class Game extends Phaser.Scene{
   }
   private startLevel(n:number){
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
-    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
+    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.lastPlayerActivity=-10000;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText('0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
     this.switchWeapon(1);this.tone(730,.25,.085);this.soundtrack.setCue('intro');
   }
   private switchWeapon(n:number){
+    if(this.started&&!this.ended)this.lastPlayerActivity=this.clock;
     this.weapon=n;this.drawWeapon();
     this.weaponLabel.setText(['ENDO FILE · DIRECT HIT','AIR · TWIN SPRAY','CARPULE · DOUBLE SHOT'][n]);
     this.buttons.forEach((b,i)=>b.setStrokeStyle(i===n?3:2,i===n?0x9bffe6:0x527a95));
@@ -408,7 +411,7 @@ class Game extends Phaser.Scene{
     const node=this.add.container(px,y,parts);
     const healthBar=boss?this.add.graphics():undefined;
     if(healthBar){node.add(healthBar);this.drawBossHealth(healthBar,1);}
-    const hp=boss?18:[2.2,3.8,4.4,2.4,4.8,5.1][k];
+    const hp=boss?40:[2.2,3.8,4.4,2.4,4.8,5.1][k];
     const initialMode=this.level===1?'formation':this.level>=3&&group>=0?'swarm':'formation';
     this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?8:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
       alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar,bossCore,bossSpikes:boss?bossSpikes:undefined,damageStage:0});
@@ -512,14 +515,24 @@ class Game extends Phaser.Scene{
       }else{
         forceX+=Math.sin(now*.88+e.group*.65)*26;
       }
-      // Shot avoidance only from level 2, increasingly responsive at high levels.
-      if(this.level>=2&&e.mode!=='rage'){
+      // Even the Classics react to approaching projectiles. Predict the
+      // shot's path (shots travel upward), then make a small evasive move.
+      // Avoidance is imperfect: aiming and moving still reward the player.
+      if(!e.boss&&e.mode!=='rage'){
         let nearby=0;
         for(const shot of this.shots){
-          const dx=e.node.x-shot.obj.x,dy=e.node.y-shot.obj.y;
-          if(dy<135&&dy>0&&Math.abs(dx)<32&&nearby++<3){
-            forceX+=(dx<0?-1:1)*(this.level*26+this.aggression*2.7)*(1-Math.abs(dx)/40);
-          }
+          const distanceY=shot.obj.y-e.node.y;
+          if(distanceY<=0||distanceY>155||nearby>=2)continue;
+          const timeToReach=distanceY/Math.max(1,-shot.vy);
+          const predictedX=shot.obj.x+shot.vx*timeToReach;
+          const dx=e.node.x-predictedX;
+          const threshold=this.level===1?28:37;
+          if(Math.abs(dx)>=threshold)continue;
+          nearby++;
+          const dodge=this.level===1?46:50+this.level*13+this.aggression*1.8;
+          // Consistent separation avoids oscillation when two shots flank the target.
+          const side=dx===0?(e.turn>=0?1:-1):(dx<0?-1:1);
+          forceX+=side*dodge*(1-Math.abs(dx)/threshold)*Math.min(1,distanceY/28);
         }
       }
       const speed=(cfg.speed+e.kind*3)*(1+Math.min(.32,e.rage*.055)+Math.min(.16,this.aggression*.018));
@@ -571,7 +584,7 @@ class Game extends Phaser.Scene{
   }
   private hit(e:Enemy,damage:number){
     if(!e.alive)return;
-    e.hp-=e.boss?damage*1.7:damage;
+    e.hp-=e.boss?damage*1.25:damage;
     if(e.boss){
       if(e.healthBar)this.drawBossHealth(e.healthBar,Math.max(0,e.hp/e.max));
       this.damageBoss(e);
@@ -644,7 +657,8 @@ class Game extends Phaser.Scene{
       return;
     }
     const key=this.keyboard;
-    if(key){if(key.left.isDown)this.targetX-=280*dt;if(key.right.isDown)this.targetX+=280*dt;
+    if(key){if(key.left.isDown||key.right.isDown)this.lastPlayerActivity=this.clock;
+      if(key.left.isDown)this.targetX-=280*dt;if(key.right.isDown)this.targetX+=280*dt;
       if(Phaser.Input.Keyboard.JustDown(key.one))this.switchWeapon(0);
       if(Phaser.Input.Keyboard.JustDown(key.two))this.switchWeapon(1);
       if(Phaser.Input.Keyboard.JustDown(key.three))this.switchWeapon(2);}
@@ -664,7 +678,8 @@ class Game extends Phaser.Scene{
     }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.level===1&&this.spawned===0?.55:cfg.spawn*3.5)){
       this.spawnGroup();
     }
-    this.shoot(this.clock);
+    // No unattended victory: autofire pauses after several seconds without input.
+    if(this.clock-this.lastPlayerActivity<3700)this.shoot(this.clock);
     this.steerEnemies(dt);
     for(const e of this.enemies){
       if(!e.alive)continue;
