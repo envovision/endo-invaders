@@ -125,6 +125,7 @@ class Game extends Phaser.Scene{
           onComplete:()=>tooth.art.setVisible(false)});
       }
       this.cameras.main.shake(420,.015);
+      this.audioEngine?.implosion(x,552,true);
       return;
     }
     let target:typeof this.teeth[number]|undefined;
@@ -633,7 +634,8 @@ class Game extends Phaser.Scene{
     if(this.weapon===0){
       if(time-this.lastShot<200)return;this.lastShot=time;this.player.setScale(1,1.14);
       this.time.delayedCall(70,()=>{if(this.player.active)this.player.setScale(1)});
-      this.tone(460,.05,.05,'triangle');
+      this.tone(520,.095,.15,'triangle',this.player.x,this.player.y);
+    this.noise(.045,.07,this.player.x,this.player.y-40);
       for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,this.player.y)<72)this.hit(e,12);
       return;
     }
@@ -645,14 +647,22 @@ class Game extends Phaser.Scene{
       const obj=this.add.circle(this.player.x+offset,this.player.y-42,this.weapon===1?3.5:5,this.weapon===1?0x9effe1:0xffa4a4);
       this.shots.push({obj,vx:(i===0?-1:1)*(this.weapon===1?12:18),vy:this.weapon===1?-425:-590,damage:this.weapon===1?.65:2.5});
     });
-    this.tone(this.weapon===1?540:170,this.weapon===1?.06:.17,this.weapon===1?.043:.12,this.weapon===1?'triangle':'sawtooth');
-    if(this.weapon===2)this.noise(.045,.018);
+    if(this.weapon===1){
+      // Sharper, audible air pulse, still gentle enough for rapid autofire.
+      this.tone(760,.095,.14,'triangle',this.player.x,this.player.y-44);
+      this.noise(.065,.085,this.player.x,this.player.y-44);
+    }else{
+      // Carpule: stronger punch plus a short mechanical air burst.
+      this.tone(225,.21,.24,'sawtooth',this.player.x,this.player.y-44);
+      this.noise(.09,.14,this.player.x,this.player.y-44);
+    }
   }
   private splash(x:number,y:number,color:number,big=false){
     // Every kill gets a brief impact in the game world, but glass is only
     // dirtied occasionally for special hits (and always for the final boss).
-    this.tone(big?95:140,.24,big?.11:.075,'sawtooth',x,y);
-    this.noise(big?.32:.13,big?.10:.042,x,y);
+    this.audioEngine?.implosion(x,y,big);
+    this.tone(big?88:155,big?.36:.19,big?.20:.13,'sawtooth',x,y);
+    this.noise(big?.32:.15,big?.15:.085,x,y);
     const count=big?45:14;
     for(let i=0;i<count;i++){
       const p=this.add.circle(x,y,Phaser.Math.Between(2,big?11:6),color,Math.random()*.25+.60);
@@ -785,7 +795,7 @@ class Game extends Phaser.Scene{
         this.strikeTooth(impactX,e.boss);
         this.integrity=Math.max(0,this.integrity-(e.boss?100:Math.ceil(100/12)));
         this.meter.width=this.integrity*3.5;this.meter.setFillStyle(this.integrity>40?0x6aebb0:0xff7489);
-        this.cameras.main.shake(100,.007);this.tone(110,.25,.09,'sawtooth',impactX,550);
+        this.cameras.main.shake(100,.007);this.tone(115,.28,.16,'sawtooth',impactX,550);
         if(e.boss){
           // Give the tooth-shattering effect time to play before OUTBREAK.
           this.bossDeathPending=true;
