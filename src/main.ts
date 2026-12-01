@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import './style.css';
 import {MusicDirector,GameAudioEngine} from './music';
+import {SoundLab} from './soundLab';
 import {GlassSlime} from './glassSlime';
 
 const W=390, H=780;
@@ -39,6 +40,7 @@ class Game extends Phaser.Scene{
   // Auto-fire is active while the player is actually steering, not when left unattended.
   private lastPlayerActivity=-10000;
   private audioEngine?:GameAudioEngine;private muted=false;private soundtrack=new MusicDirector();
+  private soundLab?:SoundLab;
   private lastSpatialMovement=0;
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
@@ -86,7 +88,11 @@ class Game extends Phaser.Scene{
     if(this.input.keyboard)this.keyboard=this.input.keyboard.addKeys({left:'A',right:'D',one:'ONE',two:'TWO',three:'THREE'}) as typeof this.keyboard;
     this.overlay=this.add.container(0,0).setDepth(100);
     this.glass=new GlassSlime(this,W,H);
-    this.drawWeapon();this.introScreen();
+    this.drawWeapon();
+    // An opt-in private listening test. No sample audio is deployed with the game.
+    if(new URLSearchParams(location.search).get('soundlab')==='1')
+      this.soundLab=new SoundLab(()=>this.initAudio());
+    this.introScreen();
   }
   private createTeeth(){
     // A row of protected teeth acts as a visual defense line.
@@ -156,6 +162,7 @@ class Game extends Phaser.Scene{
       if(!this.audioEngine){
         this.audioEngine=new GameAudioEngine();
         this.soundtrack.unlock(this.audioEngine.ctx,this.audioEngine.musicBus);
+        this.soundLab?.onAudioReady(this.audioEngine);
       }
       this.audioEngine.unlock();
       this.audioEngine.setMuted(this.muted);
