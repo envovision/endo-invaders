@@ -18,11 +18,12 @@ export class MusicDirector{
   private droneGain?:GainNode;private droneFilter?:BiquadFilterNode;
   private fadeTime=0;
   get currentCue(){return this.cue;}
-  unlock(){
+  unlock(sharedContext?:AudioContext,sharedMusicBus?:AudioNode){
     try{
       if(!this.ctx){
-        const c=new AudioContext(), master=c.createGain(),music=c.createGain();
-        master.gain.value=.78;music.gain.value=.65;music.connect(master);master.connect(c.destination);
+        const c=sharedContext??new AudioContext(), master=c.createGain(),music=c.createGain();
+        master.gain.value=.78;music.gain.value=.65;music.connect(master);
+        master.connect(sharedMusicBus??c.destination);
         this.ctx=c;this.master=master;this.music=music;
         const low=c.createOscillator(),harm=c.createOscillator(),sum=c.createGain(),filter=c.createBiquadFilter();
         const blend1=c.createGain(),blend2=c.createGain();
@@ -110,5 +111,97 @@ export class MusicDirector{
     this.unlock();if(!this.ctx)return;
     this.setCue('menu');this.next=this.ctx.currentTime+.07;this.step=0;
     this.voice('bass',hz(36),1.5,this.ctx.currentTime+.09,.14);
+  }
+}
+
+// One shared Web Audio graph for original score and in-world effects.
+// A single listener sits at the center; all positions are relative to the game.
+export class GameAudioEngine{
+  readonly ctx:AudioContext;
+  readonly musicBus:GainNode;
+  private effectsBus:GainNode;
+  private ambientBus:GainNode;
+  private master:GainNode;
+  private compressor:DynamicsCompressorNode;
+  private noiseBuffer:AudioBuffer;
+  private paused=false;
+  constructor(){
+    const c=new AudioContext();this.ctx=c;
+    const music=c.createGain(),fx=c.createGain(),ambient=c.createGain(),master=c.createGain();
+    const limiter=c.createDynamicsCompressor();
+    music.gain.value=.80;fx.gain.value=.52;ambient.gain.value=.20;
+    master.gain.value=.85;
+    limiter.threshold.value=-13;limiter.knee.value=9;limiter.ratio.value=5;
+    limiter.attack.value=.008;limiter.release.value=.24;
+    music.connect(master);fx.connect(master);ambient.connect(master);
+    master.connect(limiter);limiter.connect(c.destination);
+    this.musicBus=music;this.effectsBus=fx;this.ambientBus=ambient;
+    this.master=master;this.compressor=limiter;
+    const buffer=c.createBuffer(1,Math.floor(c.sampleRate*.55),c.sampleRate);
+    const data=buffer.getChannelData(0);
+    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+    this.noiseBuffer=buffer;
+    // The listener faces forward; horizontal game position maps to left/right.
+    const listener=c.listener;
+    if(listener.positionX){
+      listener.positionX.value=0;listener.positionY.value=0;listener.positionZ.value=0;
+      listener.forwardX.value=0;listener.forwardY.value=0;listener.forwardZ.value=-1;
+      listener.upX.value=0;listener.upY.value=1;listener.upZ.value=0;
+    }
+  }
+  unlock(){if(this.ctx.state==='suspended')void this.ctx.resume();}
+  setMuted(muted:boolean){
+    this.master.gain.setTargetAtTime(muted?0:.85,this.ctx.currentTime,.065);
+  }
+  setPaused(paused:boolean){
+    this.paused=paused;
+    this.effectsBus.gain.setTargetAtTime(paused?0:.52,this.ctx.currentTime,.08);
+    this.ambientBus.gain.setTargetAtTime(paused?0:.20,this.ctx.currentTime,.08);
+    this.musicBus.gain.setTargetAtTime(paused?.32:.80,this.ctx.currentTime,.13);
+  }
+  private spatial(x:number,y:number,ambient=false){
+    const c=this.ctx, p=c.createPanner();
+    p.panningModel='HRTF';p.distanceModel='inverse';
+    p.refDistance=2;p.maxDistance=12;p.rolloffFactor=.37;
+    p.setPosition(((x/390)-.5)*7,((390-y)/780)*3,-2.4);
+    p.connect(ambient?this.ambientBus:this.effectsBus);
+    return p;
+  }
+  tone(freq:number,dur:number,volume=.05,type:OscillatorType='square',x?:number,y=340){
+    if(this.paused||this.ctx.state!=='running')return;
+    const c=this.ctx,o=c.createOscillator(),v=c.createGain(),now=c.currentTime;
+    o.type=type;o.frequency.setValueAtTime(freq,now);
+    o.frequency.exponentialRampToValueAtTime(Math.max(45,freq*.45),now+dur);
+    v.gain.setValueAtTime(.0001,now);
+    v.gain.exponentialRampToValueAtTime(Math.max(.003,volume),now+.008);
+    v.gain.exponentialRampToValueAtTime(.0001,now+dur);
+    if(x===undefined)v.connect(this.effectsBus);else{const p=this.spatial(x,y);v.connect(p);o.onended=()=>p.disconnect();}
+    o.connect(v);o.start(now);o.stop(now+dur+.02);
+  }
+  noise(dur=.15,volume=.035,x?:number,y=340){
+    if(this.paused||this.ctx.state!=='running')return;
+    const c=this.ctx,source=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter();
+    source.buffer=this.noiseBuffer;
+    filter.type='lowpass';filter.frequency.value=1650;
+    gain.gain.value=volume;
+    source.connect(filter);filter.connect(gain);
+    if(x===undefined)gain.connect(this.effectsBus);
+    else{const p=this.spatial(x,y);gain.connect(p);source.onended=()=>p.disconnect();}
+    source.start();source.stop(c.currentTime+Math.min(dur,.55));
+  }
+  // Restrained position-dependent shimmer for creature movement and boss retreats.
+  movement(x:number,y:number,boss=false){
+    if(this.paused||this.ctx.state!=='running')return;
+    const c=this.ctx,now=c.currentTime;
+    const o=c.createOscillator(),env=c.createGain(),filter=c.createBiquadFilter(),p=this.spatial(x,y,true);
+    o.type='sine';o.frequency.setValueAtTime(boss?120:360,now);
+    o.frequency.exponentialRampToValueAtTime(boss?75:235,now+(boss?.55:.25));
+    filter.type='lowpass';filter.frequency.value=boss?390:850;
+    env.gain.setValueAtTime(.0001,now);
+    env.gain.exponentialRampToValueAtTime(boss?.11:.055,now+.05);
+    env.gain.exponentialRampToValueAtTime(.0001,now+(boss?.55:.25));
+    o.connect(filter);filter.connect(env);env.connect(p);
+    o.onended=()=>p.disconnect();
+    o.start(now);o.stop(now+(boss?.57:.27));
   }
 }
