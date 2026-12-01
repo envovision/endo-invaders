@@ -6,10 +6,10 @@ import {GlassSlime} from './glassSlime';
 const W=390, H=780;
 const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff,0x82c7fc,0xfb88ad,0xb7e66c];
 const LEVELS=[
- {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:15,spawn:1.45,speed:25,integrity:100},
- {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:23,spawn:.96,speed:35,integrity:100},
- {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:28,spawn:.79,speed:39,integrity:100},
- {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:32,spawn:.70,speed:46,integrity:100},
+ {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:18,spawn:1.45,speed:25,integrity:100},
+ {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:28,spawn:.96,speed:35,integrity:100},
+ {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:34,spawn:.79,speed:39,integrity:100},
+ {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:39,spawn:.70,speed:46,integrity:100},
  {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:31,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
@@ -24,6 +24,7 @@ class Game extends Phaser.Scene{
   private header!:Phaser.GameObjects.Text;private meter!:Phaser.GameObjects.Rectangle;private progressLabel!:Phaser.GameObjects.Text;
   private weaponLabel!:Phaser.GameObjects.Text;private soundLabel!:Phaser.GameObjects.Text;
   private buttons:Phaser.GameObjects.Rectangle[]=[];private overlay!:Phaser.GameObjects.Container;
+  private isPaused=false;private pausePanel?:Phaser.GameObjects.Container;
   private teeth:{art:Phaser.GameObjects.Graphics;x:number;intact:boolean}[]=[];
   private introVisuals:Phaser.GameObjects.GameObject[]=[];
   private outbreakReturn?:Phaser.Time.TimerEvent;
@@ -34,7 +35,7 @@ class Game extends Phaser.Scene{
   private hitsInRow=0;private lastKillTime=0;private aggression=0;private groupSerial=0;private lastVolley=0;
   private bossDeathPending=false;
   private bossDefeated=false;private escortKills=0;private escortSpawned=0;
-  private readonly escortTarget=8;
+  private readonly escortTarget=10;
   // Auto-fire is active while the player is actually steering, not when left unattended.
   private lastPlayerActivity=-10000;
   private audio?:AudioContext;private muted=false;private soundtrack=new MusicDirector();
@@ -49,12 +50,16 @@ class Game extends Phaser.Scene{
     const homeTitle=this.text(W/2,24,'ENDO INVADERS',25,'#9bffe6').setOrigin(.5)
       .setInteractive({useHandCursor:true});
     homeTitle.on('pointerdown',()=>{
-      if(!this.started||this.ended)return;
+      if(!this.started||this.ended||this.isPaused)return;
       // Leave an unfinished round without recording it as a result.
       this.started=false;this.ended=true;this.bossDeathPending=false;
       this.clearWorld();this.menu('select');
     });
     this.text(W/2,50,'A RETROGAME · BY ENVOVISION',13,'#c7e9ef').setOrigin(.5);
+    const pauseButton=this.add.rectangle(357,49,58,31,0x1b4051,.95)
+      .setStrokeStyle(1,0x69d8c8).setInteractive({useHandCursor:true});
+    this.text(357,49,'PAUSE',12,'#b8ffe6').setOrigin(.5);
+    pauseButton.on('pointerdown',()=>this.setPaused(!this.isPaused));
     this.scoreLabel=this.text(16,78,'SCORE 00000',14);
     this.header=this.text(W-16,78,'LEVEL 1/5',14).setOrigin(1,0);
     this.add.rectangle(W/2,107,354,12,0x21364f).setStrokeStyle(1,0x63849e);
@@ -75,8 +80,8 @@ class Game extends Phaser.Scene{
     });
     this.weaponLabel=this.text(W/2,680,'AIR · TWIN SPRAY',14,'#b7ffe9').setOrigin(.5).setDepth(4);
     this.text(W/2,769,'DRAG TO MOVE · SELECT A WEAPON',12,'#afc6db').setOrigin(.5);
-    this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{if(this.started&&!this.ended&&p.isDown&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
-    this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
+    this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{if(this.started&&!this.ended&&!this.isPaused&&p.isDown&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
+    this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&!this.isPaused&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
     if(this.input.keyboard)this.keyboard=this.input.keyboard.addKeys({left:'A',right:'D',one:'ONE',two:'TWO',three:'THREE'}) as typeof this.keyboard;
     this.overlay=this.add.container(0,0).setDepth(100);
     this.glass=new GlassSlime(this,W,H);
@@ -378,11 +383,48 @@ class Game extends Phaser.Scene{
     back.on('pointerdown',()=>this.introScreen());this.overlay.add(back);
     this.soundtrack.setCue(mode==='win'?'win':mode==='lose'?'lose':mode==='complete'?'complete':'menu');
   }
+  private setPaused(paused:boolean){
+    if(!this.started||this.ended||this.isPaused===paused)return;
+    this.isPaused=paused;
+    if(paused){
+      this.time.timeScale=0;
+      this.tweens.pauseAll();
+      this.soundtrack.setCue('menu');
+      const panel=this.add.container(0,0).setDepth(150);
+      this.pausePanel=panel;
+      const shade=this.add.rectangle(W/2,H/2,W,H,0x06121e,.87).setInteractive();
+      const title=this.text(W/2,258,'PAUSED',35,'#9bffe6').setOrigin(.5);
+      const note=this.text(W/2,306,'LEVEL '+this.level+' · SCORE '+this.score,16,'#d1e8f4').setOrigin(.5);
+      const button=(y:number,label:string,callback:()=>void)=>{
+        const bg=this.add.rectangle(W/2,y,324,61,0x37d6b3)
+          .setStrokeStyle(1,0xc0fff0).setInteractive({useHandCursor:true});
+        const text=this.text(W/2,y,label,18,'#09242b').setOrigin(.5);
+        bg.on('pointerdown',callback);panel.add([bg,text]);
+      };
+      panel.add([shade,title,note]);
+      button(402,'RESUME',()=>this.setPaused(false));
+      button(490,'LEVEL SELECT',()=>{
+        this.setPaused(false);
+        this.started=false;this.ended=true;this.bossDeathPending=false;
+        this.clearWorld();this.menu('select');
+      });
+      panel.add(this.text(W/2,572,'Your progress stays here until you resume',13,'#b8d2dc').setOrigin(.5));
+    }else{
+      this.time.timeScale=1;
+      this.tweens.resumeAll();
+      this.pausePanel?.destroy(true);
+      this.pausePanel=undefined;
+      // Do not immediately autofire upon returning from a long pause.
+      this.lastPlayerActivity=-10000;
+      this.soundtrack.setCue(this.level===5||this.integrity<44?'danger':'play');
+    }
+  }
   private clearWorld(){
     this.enemies.forEach(e=>e.node.destroy());this.shots.forEach(s=>s.obj.destroy());this.particles.forEach(p=>p.obj.destroy());this.glass.clear();
     this.enemies=[];this.shots=[];this.particles=[];
   }
   private startLevel(n:number){
+    if(this.isPaused)this.setPaused(false);
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
     this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.lastPlayerActivity=-10000;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
@@ -665,7 +707,8 @@ class Game extends Phaser.Scene{
     try{localStorage.setItem(SAVE,JSON.stringify(this.saveData))}catch{}
   }
   private finish(success:boolean){
-    if(this.ended)return;this.started=false;this.ended=true;
+    if(this.ended)return;
+    if(this.isPaused)this.setPaused(false);this.started=false;this.ended=true;
     if(success){this.saveData.unlocked=Math.max(this.saveData.unlocked,Math.min(5,this.level+1));
       [740,920,1120].forEach((v,i)=>this.time.delayedCall(i*145,()=>this.tone(v,.26,.10)));
     }else{this.tone(120,.6,.11,'sawtooth');this.noise(.45,.09);}
@@ -676,7 +719,7 @@ class Game extends Phaser.Scene{
       if(danger&&this.soundtrack.currentCue!=='danger')this.soundtrack.setCue('danger');
       else if(!danger&&this.soundtrack.currentCue==='danger')this.soundtrack.setCue('play');}
     this.musicTick();
-    if(!this.started||this.ended)return;
+    if(this.isPaused||!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
     if(this.bossDeathPending){
       for(const p of this.particles){
