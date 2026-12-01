@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import './style.css';
-import {MusicDirector} from './music';
+import {MusicDirector,GameAudioEngine} from './music';
 import {GlassSlime} from './glassSlime';
 
 const W=390, H=780;
@@ -38,7 +38,8 @@ class Game extends Phaser.Scene{
   private readonly escortTarget=10;
   // Auto-fire is active while the player is actually steering, not when left unattended.
   private lastPlayerActivity=-10000;
-  private audio?:AudioContext;private muted=false;private soundtrack=new MusicDirector();
+  private audioEngine?:GameAudioEngine;private muted=false;private soundtrack=new MusicDirector();
+  private lastSpatialMovement=0;
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
     const t=this.add.text(x,y,value,{fontFamily:'Arial, sans-serif',fontSize:size+'px',fontStyle:'bold',color});
@@ -66,7 +67,7 @@ class Game extends Phaser.Scene{
     this.meter=this.add.rectangle(20,107,350,8,0x6aebb0).setOrigin(0,.5);
     this.text(20,121,'DEFENSE',13,'#a8c6df');
     this.soundLabel=this.text(W-17,120,'SOUND ON ♪',14,'#9bffe6').setOrigin(1,0).setInteractive({useHandCursor:true});
-    this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');this.soundtrack.setMuted(this.muted);if(!this.muted)this.audioTest();});
+    this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');this.audioEngine?.setMuted(this.muted);if(!this.muted)this.audioTest();});
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',14,'#c9dded').setOrigin(.5);
     this.add.rectangle(W/2,694,W-25,1,0x526680);
     this.pen=this.add.graphics();this.player=this.add.container(W/2,628,[this.pen]);
@@ -150,24 +151,23 @@ class Game extends Phaser.Scene{
       g.lineStyle(4,0xe9f9ff);g.lineBetween(-17,11,17,11);g.lineBetween(-9,27,9,27);
     }
   }
-  private initAudio(){try{if(!this.audio)this.audio=new AudioContext();if(this.audio.state==='suspended')void this.audio.resume();this.soundtrack.unlock();this.soundtrack.setMuted(this.muted);}catch{}}
-  private tone(freq:number,dur:number,volume=.05,type:OscillatorType='square'){
-    if(this.muted||!this.audio)return;
-    const c=this.audio,o=c.createOscillator(),v=c.createGain(),now=c.currentTime;
-    o.type=type;o.frequency.setValueAtTime(freq,now);
-    o.frequency.exponentialRampToValueAtTime(Math.max(45,freq*.45),now+dur);
-    v.gain.setValueAtTime(.0001,now);v.gain.exponentialRampToValueAtTime(Math.max(.003,volume),now+.008);
-    v.gain.exponentialRampToValueAtTime(.0001,now+dur);
-    o.connect(v);v.connect(c.destination);o.start(now);o.stop(now+dur+.02);
+  private initAudio(){
+    try{
+      if(!this.audioEngine){
+        this.audioEngine=new GameAudioEngine();
+        this.soundtrack.unlock(this.audioEngine.ctx,this.audioEngine.musicBus);
+      }
+      this.audioEngine.unlock();
+      this.audioEngine.setMuted(this.muted);
+    }catch{}
   }
-  private noise(dur=.15,volume=.035){
-    if(this.muted||!this.audio)return;
-    const c=this.audio;const len=Math.ceil(c.sampleRate*dur),buffer=c.createBuffer(1,len,c.sampleRate),data=buffer.getChannelData(0);
-    for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*(1-i/len);
-    const src=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter();filter.type='lowpass';filter.frequency.value=1650;
-    src.buffer=buffer;gain.gain.value=volume;src.connect(filter);filter.connect(gain);gain.connect(c.destination);src.start();
+  private tone(freq:number,dur:number,volume=.05,type:OscillatorType='square',x?:number,y?:number){
+    if(!this.muted)this.audioEngine?.tone(freq,dur,volume,type,x,y);
   }
-  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.soundtrack.setMuted(false);this.soundtrack.preview();}
+  private noise(dur=.15,volume=.035,x?:number,y?:number){
+    if(!this.muted)this.audioEngine?.noise(dur,volume,x,y);
+  }
+  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.audioEngine?.setMuted(false);this.soundtrack.preview();}
   private musicTick(){this.soundtrack.tick(this.integrity<45?1:0);}
   private clearOverlay(){
     if(this.outbreakReturn){this.outbreakReturn.remove(false);this.outbreakReturn=undefined;}
@@ -386,6 +386,7 @@ class Game extends Phaser.Scene{
   private setPaused(paused:boolean){
     if(!this.started||this.ended||this.isPaused===paused)return;
     this.isPaused=paused;
+    this.audioEngine?.setPaused(paused);
     if(paused){
       this.time.timeScale=0;
       this.tweens.pauseAll();
@@ -426,7 +427,7 @@ class Game extends Phaser.Scene{
   private startLevel(n:number){
     if(this.isPaused)this.setPaused(false);
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
-    this.timeInLevel=0;this.clock=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.lastPlayerActivity=-10000;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
+    this.timeInLevel=0;this.clock=0;this.lastSpatialMovement=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.lastPlayerActivity=-10000;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText(n===5?'BOSS + '+this.escortTarget+' INVADERS':'0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
@@ -643,8 +644,8 @@ class Game extends Phaser.Scene{
   private splash(x:number,y:number,color:number,big=false){
     // Every kill gets a brief impact in the game world, but glass is only
     // dirtied occasionally for special hits (and always for the final boss).
-    this.tone(big?95:140,.24,big?.11:.075,'sawtooth');
-    this.noise(big?.32:.13,big?.10:.042);
+    this.tone(big?95:140,.24,big?.11:.075,'sawtooth',x,y);
+    this.noise(big?.32:.13,big?.10:.042,x,y);
     const count=big?45:14;
     for(let i=0;i<count;i++){
       const p=this.add.circle(x,y,Phaser.Math.Between(2,big?11:6),color,Math.random()*.25+.60);
@@ -764,13 +765,20 @@ class Game extends Phaser.Scene{
     // No unattended victory: autofire pauses after several seconds without input.
     if(this.clock-this.lastPlayerActivity<3700)this.shoot(this.clock);
     this.steerEnemies(dt);
+    // One subtle moving source at a time; music always remains dominant.
+    if(!this.muted&&this.timeInLevel-this.lastSpatialMovement>(this.level===5?2.8:4.7)){
+      const boss=this.enemies.find(e=>e.alive&&e.boss);
+      const moving=boss??this.enemies.find(e=>e.alive&&e.node.y<475);
+      if(moving)this.audioEngine?.movement(moving.node.x,moving.node.y,moving.boss);
+      this.lastSpatialMovement=this.timeInLevel;
+    }
     for(const e of this.enemies){
       if(!e.alive)continue;
       if(e.node.y>552){const impactX=e.node.x;e.alive=false;e.node.destroy();if(this.level!==5||e.boss)this.missed++;
         this.strikeTooth(impactX,e.boss);
         this.integrity=Math.max(0,this.integrity-(e.boss?100:Math.ceil(100/12)));
         this.meter.width=this.integrity*3.5;this.meter.setFillStyle(this.integrity>40?0x6aebb0:0xff7489);
-        this.cameras.main.shake(100,.007);this.tone(110,.25,.09,'sawtooth');
+        this.cameras.main.shake(100,.007);this.tone(110,.25,.09,'sawtooth',impactX,550);
         if(e.boss){
           // Give the tooth-shattering effect time to play before OUTBREAK.
           this.bossDeathPending=true;
