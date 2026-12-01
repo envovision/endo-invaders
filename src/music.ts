@@ -122,20 +122,26 @@ export class GameAudioEngine{
   private effectsBus:GainNode;
   private ambientBus:GainNode;
   private master:GainNode;
+  private sampleBus:GainNode;
+  private currentSample?:{source:AudioBufferSourceNode;gain:GainNode};
+  private sampleActive=false;
+  private musicLevel=.80;
+  private effectsLevel=.52;
+  private ambientLevel=.20;
   private compressor:DynamicsCompressorNode;
   private noiseBuffer:AudioBuffer;
   private paused=false;
   constructor(){
     const c=new AudioContext();this.ctx=c;
-    const music=c.createGain(),fx=c.createGain(),ambient=c.createGain(),master=c.createGain();
+    const music=c.createGain(),fx=c.createGain(),ambient=c.createGain(),samples=c.createGain(),master=c.createGain();
     const limiter=c.createDynamicsCompressor();
-    music.gain.value=.80;fx.gain.value=.52;ambient.gain.value=.20;
+    music.gain.value=.80;fx.gain.value=.52;ambient.gain.value=.20;samples.gain.value=0;
     master.gain.value=.85;
     limiter.threshold.value=-13;limiter.knee.value=9;limiter.ratio.value=5;
     limiter.attack.value=.008;limiter.release.value=.24;
-    music.connect(master);fx.connect(master);ambient.connect(master);
+    music.connect(master);fx.connect(master);ambient.connect(master);samples.connect(master);
     master.connect(limiter);limiter.connect(c.destination);
-    this.musicBus=music;this.effectsBus=fx;this.ambientBus=ambient;
+    this.musicBus=music;this.effectsBus=fx;this.ambientBus=ambient;this.sampleBus=samples;
     this.master=master;this.compressor=limiter;
     const buffer=c.createBuffer(1,Math.floor(c.sampleRate*.55),c.sampleRate);
     const data=buffer.getChannelData(0);
@@ -155,9 +161,39 @@ export class GameAudioEngine{
   }
   setPaused(paused:boolean){
     this.paused=paused;
-    this.effectsBus.gain.setTargetAtTime(paused?0:.52,this.ctx.currentTime,.08);
-    this.ambientBus.gain.setTargetAtTime(paused?0:.20,this.ctx.currentTime,.08);
-    this.musicBus.gain.setTargetAtTime(paused?.32:.80,this.ctx.currentTime,.13);
+    const t=this.ctx.currentTime;
+    this.effectsBus.gain.setTargetAtTime(paused?0:this.effectsLevel,t,.08);
+    this.ambientBus.gain.setTargetAtTime(paused?0:this.ambientLevel,t,.08);
+    this.musicBus.gain.setTargetAtTime(this.sampleActive?0:this.musicLevel*(paused?.32:1),t,.13);
+    this.sampleBus.gain.setTargetAtTime(this.sampleActive?this.musicLevel*(paused?.32:1)*.86:0,t,.13);
+  }
+  setSoundLabVolumes(levels:{music:number;effects:number;ambient:number}){
+    this.musicLevel=Math.max(0,Math.min(1,levels.music));
+    this.effectsLevel=Math.max(0,Math.min(1,levels.effects));
+    this.ambientLevel=Math.max(0,Math.min(1,levels.ambient));
+    this.setPaused(this.paused);
+  }
+  playSoundLab(buffer?:AudioBuffer){
+    const c=this.ctx,now=c.currentTime;
+    this.sampleActive=Boolean(buffer);
+    const previous=this.currentSample;
+    this.currentSample=undefined;
+    if(previous){
+      previous.gain.gain.cancelScheduledValues(now);
+      previous.gain.gain.setTargetAtTime(0,now,.17);
+      try{previous.source.stop(now+1.25)}catch{}
+    }
+    if(buffer){
+      const source=c.createBufferSource(),gain=c.createGain();
+      source.buffer=buffer;source.loop=true;
+      gain.gain.value=0;source.connect(gain);gain.connect(this.sampleBus);
+      source.onended=()=>{source.disconnect();gain.disconnect()};
+      source.start(now+.02);
+      gain.gain.setTargetAtTime(1,now+.03,.28);
+      this.currentSample={source,gain};
+    }
+    this.musicBus.gain.setTargetAtTime(buffer?0:this.musicLevel*(this.paused?.32:1),now,.28);
+    this.sampleBus.gain.setTargetAtTime(buffer?this.musicLevel*(this.paused?.32:1)*.86:0,now,.28);
   }
   private spatial(x:number,y:number,ambient=false){
     const c=this.ctx, p=c.createPanner();
