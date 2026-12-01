@@ -1,8 +1,7 @@
 import type {GameAudioEngine} from './music';
 
-type TrackId='original'|'guitar'|'soundscape'|'shiny';
+type TrackId='original'|'soundscape'|'shiny';
 const TRACKS:{id:Exclude<TrackId,'original'>;label:string;hint:string}[]=[
-  {id:'guitar',label:'Ambient Guitar',hint:'81 BPM · 12s'},
   {id:'soundscape',label:'Soundscape Pad',hint:'135 BPM · 17.8s · B minor'},
   {id:'shiny',label:'Shiny Ambience',hint:'70 BPM · 43.8s · C minor'}
 ];
@@ -63,6 +62,7 @@ export class SoundLab{
     }
     const last=localStorage.getItem('endo-soundlab-track') as TrackId|null;
     if(last && (last==='original'||this.loaded.has(last)))this.choice=last;
+    else if(this.loaded.has('soundscape'))this.choice='soundscape';
     this.selector.value=this.choice;
     if(this.choice!=='original'&&this.engine)void this.play(this.choice);
     if(this.loaded.size)this.setStatus(this.loaded.size+' local samples ready — use headphones.');
@@ -120,7 +120,7 @@ export class SoundLab{
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='Compare the original score and three local samples. Files stay on this device.';
+    info.textContent='First listening test: Soundscape Pad and Shiny Ambience against the original score. Files remain on this device.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
@@ -180,14 +180,14 @@ export class SoundLab{
       return slider;
     };
     this.musicSlider=mkSlider('Music',75);
-    this.fxSlider=mkSlider('Effects',52);
+    this.fxSlider=mkSlider('Effects',88);
     this.ambientSlider=mkSlider('Ambient',20);
     const note=document.createElement('small');
     note.textContent='No files are sent to our server. Test with headphones; samples are stored locally in your browser.';
     note.style.cssText='color:#91b5bd;line-height:1.35;';
     body.append(note);
     this.status=document.createElement('div');
-    this.status.textContent='Add your three sample files to begin.';
+    this.status.textContent='Add Soundscape Pad and Shiny Ambience to begin.';
     this.status.style.cssText='min-height:34px;color:#b5ffe3;font-size:12px;';
     body.append(this.status);
     outer.append(body);document.body.append(outer);
