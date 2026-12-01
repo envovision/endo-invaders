@@ -126,7 +126,7 @@ export class GameAudioEngine{
   private currentSample?:{source:AudioBufferSourceNode;gain:GainNode};
   private sampleActive=false;
   private musicLevel=.80;
-  private effectsLevel=.52;
+  private effectsLevel=.88;
   private ambientLevel=.20;
   private compressor:DynamicsCompressorNode;
   private noiseBuffer:AudioBuffer;
@@ -135,7 +135,7 @@ export class GameAudioEngine{
     const c=new AudioContext();this.ctx=c;
     const music=c.createGain(),fx=c.createGain(),ambient=c.createGain(),samples=c.createGain(),master=c.createGain();
     const limiter=c.createDynamicsCompressor();
-    music.gain.value=.80;fx.gain.value=.52;ambient.gain.value=.20;samples.gain.value=0;
+    music.gain.value=.80;fx.gain.value=.88;ambient.gain.value=.20;samples.gain.value=0;
     master.gain.value=.85;
     limiter.threshold.value=-13;limiter.knee.value=9;limiter.ratio.value=5;
     limiter.attack.value=.008;limiter.release.value=.24;
@@ -224,6 +224,39 @@ export class GameAudioEngine{
     if(x===undefined)gain.connect(this.effectsBus);
     else{const p=this.spatial(x,y);gain.connect(p);source.onended=()=>p.disconnect();}
     source.start();source.stop(c.currentTime+Math.min(dur,.55));
+  }
+  // Audible biological collapse: reverse-like suction, short low thud and
+  // filtered breakup. Designed to cut through pads without hard clipping.
+  implosion(x:number,y:number,big=false){
+    if(this.paused||this.ctx.state!=='running')return;
+    const c=this.ctx,now=c.currentTime;
+    const p=this.spatial(x,y);
+    const low=c.createOscillator(),lowGain=c.createGain();
+    low.type='sine';low.frequency.setValueAtTime(big?210:270,now);
+    low.frequency.exponentialRampToValueAtTime(big?48:82,now+(big?.46:.24));
+    lowGain.gain.setValueAtTime(.0001,now);
+    lowGain.gain.exponentialRampToValueAtTime(big?.56:.35,now+.035);
+    lowGain.gain.exponentialRampToValueAtTime(.0001,now+(big?.47:.25));
+    low.connect(lowGain);lowGain.connect(p);
+    low.start(now);low.stop(now+(big?.49:.27));
+    const sucking=c.createOscillator(),suckGain=c.createGain(),filter=c.createBiquadFilter();
+    sucking.type='triangle';sucking.frequency.setValueAtTime(big?560:760,now);
+    sucking.frequency.exponentialRampToValueAtTime(big?150:230,now+(big?.27:.16));
+    filter.type='lowpass';filter.frequency.value=1050;
+    suckGain.gain.setValueAtTime(.0001,now);
+    suckGain.gain.linearRampToValueAtTime(big?.13:.075,now+.022);
+    suckGain.gain.exponentialRampToValueAtTime(.0001,now+(big?.28:.17));
+    sucking.connect(filter);filter.connect(suckGain);suckGain.connect(p);
+    sucking.start(now);sucking.stop(now+(big?.29:.18));
+    const hiss=c.createBufferSource(),hissFilter=c.createBiquadFilter(),hissGain=c.createGain();
+    hiss.buffer=this.noiseBuffer;hissFilter.type='bandpass';
+    hissFilter.frequency.value=big?680:1120;hissFilter.Q.value=.85;
+    hissGain.gain.setValueAtTime(.0001,now);
+    hissGain.gain.linearRampToValueAtTime(big?.22:.12,now+.025);
+    hissGain.gain.exponentialRampToValueAtTime(.0001,now+(big?.40:.22));
+    hiss.connect(hissFilter);hissFilter.connect(hissGain);hissGain.connect(p);
+    hiss.start(now);hiss.stop(now+(big?.41:.23));
+    low.onended=()=>{p.disconnect()};
   }
   // Restrained position-dependent shimmer for creature movement and boss retreats.
   movement(x:number,y:number,boss=false){
