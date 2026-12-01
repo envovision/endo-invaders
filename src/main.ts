@@ -54,7 +54,7 @@ class Game extends Phaser.Scene{
       this.started=false;this.ended=true;this.bossDeathPending=false;
       this.clearWorld();this.menu('select');
     });
-    this.text(W/2,50,'A GAMESCAPE · BY ENVOVISION',13,'#c7e9ef').setOrigin(.5);
+    this.text(W/2,50,'A RETROGAME · BY ENVOVISION',13,'#c7e9ef').setOrigin(.5);
     this.scoreLabel=this.text(16,78,'SCORE 00000',14);
     this.header=this.text(W-16,78,'LEVEL 1/5',14).setOrigin(1,0);
     this.add.rectangle(W/2,107,354,12,0x21364f).setStrokeStyle(1,0x63849e);
@@ -256,7 +256,7 @@ class Game extends Phaser.Scene{
 
     const title1=this.text(W/2,226,'ENDO',52,'#efffff').setOrigin(.5);
     const title2=this.text(W/2,280,'INVADERS',46,'#86f4d8').setOrigin(.5);
-    const gamescape=this.text(W/2,329,'A GAMESCAPE',20,'#dbfff4').setOrigin(.5);
+    const gamescape=this.text(W/2,329,'A RETROGAME',20,'#dbfff4').setOrigin(.5);
     const line=this.add.rectangle(W/2,360,104,2,0x82f4db,.72);
     const slogan=this.text(W/2,438,"THEY DON'T PLAY BY THE RULES.",18,'#e5f7fb').setOrigin(.5);
     const question=this.text(W/2,483,'DO YOU?',32,'#ffc58a').setOrigin(.5);
@@ -590,10 +590,10 @@ class Game extends Phaser.Scene{
     const interval=this.weapon===1?190:530;
     if(time-this.lastShot<interval)return;
     this.lastShot=time;
-    const offsets=[-9,9];
+    const offsets=this.weapon===1?[-5,5]:[-9,9];
     offsets.forEach((offset,i)=>{
       const obj=this.add.circle(this.player.x+offset,this.player.y-42,this.weapon===1?3.5:5,this.weapon===1?0x9effe1:0xffa4a4);
-      this.shots.push({obj,vx:(i===0?-1:1)*(this.weapon===1?28:18),vy:this.weapon===1?-425:-590,damage:this.weapon===1?.65:2.5});
+      this.shots.push({obj,vx:(i===0?-1:1)*(this.weapon===1?12:18),vy:this.weapon===1?-425:-590,damage:this.weapon===1?.65:2.5});
     });
     this.tone(this.weapon===1?540:170,this.weapon===1?.06:.17,this.weapon===1?.043:.12,this.weapon===1?'triangle':'sawtooth');
     if(this.weapon===2)this.noise(.045,.018);
@@ -698,7 +698,7 @@ class Game extends Phaser.Scene{
     const cfg=LEVELS[this.level-1];
     this.aggression=Math.max(0,this.aggression-dt*.24);
     if(this.level===5){
-      if(this.spawned===0&&this.timeInLevel>1){
+      if(this.spawned===0&&this.timeInLevel>.6){
         this.spawnEnemy(W/2,182,2,true);this.spawned=1;
       }
       // Eight escorts must actually be neutralized, even after the boss dies.
@@ -715,7 +715,7 @@ class Game extends Phaser.Scene{
         }
         this.lastVolley=this.timeInLevel;
       }
-    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.level===1&&this.spawned===0?.55:cfg.spawn*3.5)){
+    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.spawned===0?.65:cfg.spawn*3.5)){
       this.spawnGroup();
     }
     // No unattended victory: autofire pauses after several seconds without input.
