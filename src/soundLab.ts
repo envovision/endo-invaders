@@ -45,7 +45,6 @@ export class SoundLab{
   private musicSlider!:HTMLInputElement;
   private fxSlider!:HTMLInputElement;
   private ambientSlider!:HTMLInputElement;
-  private activated=false;
   constructor(private unlockAudio:()=>void){
     this.render();
     void this.restore();
