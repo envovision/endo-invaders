@@ -45,7 +45,7 @@ export class SoundLab{
   private fxSlider!:HTMLInputElement;
   private ambientSlider!:HTMLInputElement;
   private padSlider!:HTMLInputElement;
-  constructor(private unlockAudio:()=>void){
+  constructor(private unlockAudio:()=>void,private showPanel=false){
     this.render();
     void this.restore();
   }
@@ -196,8 +196,10 @@ export class SoundLab{
     this.status.textContent='Load Soundscape Pad once to enable the mixed soundtrack.';
     this.status.style.cssText='min-height:34px;color:#b5ffe3;font-size:12px;';
     body.append(this.status);
-    outer.append(body);document.body.append(outer);
-    // Keep the experiment out of the regular public interface.
+    outer.append(body);
+    // The local loop stays available on regular game pages after import.
+    // The Sound Lab controls remain opt-in and are never shown by default.
+    if(this.showPanel)document.body.append(outer);
     outer.open=false;
   }
 }
