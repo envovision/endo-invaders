@@ -28,6 +28,7 @@ class Game extends Phaser.Scene{
   private player!:Phaser.GameObjects.Container;private pen!:Phaser.GameObjects.Graphics;private scoreLabel!:Phaser.GameObjects.Text;
   private header!:Phaser.GameObjects.Text;private meter!:Phaser.GameObjects.Rectangle;private progressLabel!:Phaser.GameObjects.Text;
   private weaponLabel!:Phaser.GameObjects.Text;private soundLabel!:Phaser.GameObjects.Text;
+  private soundBg!:Phaser.GameObjects.Rectangle;
   private buttons:Phaser.GameObjects.Rectangle[]=[];private overlay!:Phaser.GameObjects.Container;
   private isPaused=false;private pausePanel?:Phaser.GameObjects.Container;
   private teeth:{art:Phaser.GameObjects.Graphics;x:number;intact:boolean}[]=[];
@@ -80,16 +81,22 @@ class Game extends Phaser.Scene{
     this.add.rectangle(W/2,107,354,12,0x21364f).setStrokeStyle(1,0x63849e);
     this.meter=this.add.rectangle(20,107,350,8,0x6aebb0).setOrigin(0,.5);
     this.text(20,121,'DEFENSE',13,'#a8c6df');
-    this.soundLabel=this.text(W-17,120,'RETROSOUND ON ♪',12,'#9bffe6').setOrigin(1,0).setInteractive({useHandCursor:true});
-    this.soundLabel.on('pointerdown',()=>{
+    // High-contrast amber pill: visually distinct from the ordinary HUD.
+    this.soundBg=this.add.rectangle(W-86,134,157,30,0x9c5b10,1)
+      .setStrokeStyle(2,0xffd17c).setInteractive({useHandCursor:true}).setDepth(5);
+    this.soundLabel=this.text(W-86,134,'RETROSOUND ON ♪',12,'#fff5cd')
+      .setOrigin(.5).setDepth(6);
+    const toggleRetro=()=>{
       this.initAudio();
       this.retroSoundOn=!this.retroSoundOn;
       this.soundLabel.setText(this.retroSoundOn?'RETROSOUND ON ♪':'RETROSOUND OFF');
-      this.soundLabel.setColor(this.retroSoundOn?'#9bffe6':'#9baabb');
+      this.soundLabel.setColor(this.retroSoundOn?'#fff5cd':'#b9d1da');
+      this.soundBg.setFillStyle(this.retroSoundOn?0x9c5b10:0x233d51,1)
+        .setStrokeStyle(2,this.retroSoundOn?0xffd17c:0x66869a);
       this.soundtrack.setMuted(!this.retroSoundOn||this.isPaused);
       this.soundLab?.setRetroMode(this.retroSoundOn);
-      // Switching soundtracks never mutes the environment or weapon FX.
-    });
+    };
+    this.soundBg.on('pointerdown',toggleRetro);
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',14,'#c9dded').setOrigin(.5);
     this.add.rectangle(W/2,694,W-25,1,0x526680);
     this.pen=this.add.graphics();this.player=this.add.container(W/2,PLAYER_Y,[this.pen]);
@@ -610,7 +617,7 @@ class Game extends Phaser.Scene{
     const smile=this.add.arc(0,3,7,18,162,false,0x257a79,0).setStrokeStyle(2,0x257a79);
     body.add([halo,crown,leftEye,rightEye,smile]);
     const node=this.add.container(x,y,[body]).setDepth(8);
-    this.toothInvader={node,age:0,seed,hp:6,lastHit:-10,halo};
+    this.toothInvader={node,age:0,seed,hp:23,lastHit:-10,halo};
     this.toothInvaderCount++;
     this.tone(650,.18,.12,'sine',x,y);
     this.tone(930,.22,.07,'sine',x,y);
@@ -624,7 +631,8 @@ class Game extends Phaser.Scene{
   }
   private hitFriendlyTooth(damage:number){
     const t=this.toothInvader;
-    if(!t||this.timeInLevel-t.lastHit<.15)return;
+    // Several rapidly arriving pellets count as a single accidental hit.
+    if(!t||this.timeInLevel-t.lastHit<.55)return;
     t.lastHit=this.timeInLevel;
     t.hp=Math.max(0,t.hp-damage);
     if(t.hp<=0){this.shootFriendlyTooth();return;}
@@ -848,7 +856,7 @@ class Game extends Phaser.Scene{
       const tipY=this.player.y-40;
       if(this.toothInvader&&Phaser.Math.Distance.Between(
         this.toothInvader.node.x,this.toothInvader.node.y,this.player.x,tipY)<42)
-        this.hitFriendlyTooth(2);
+        this.hitFriendlyTooth(1.7);
       for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,tipY)<43)this.hit(e,12);
       return;
     }
@@ -1035,7 +1043,7 @@ class Game extends Phaser.Scene{
       const visitor=this.toothInvader;
       if(visitor&&Phaser.Math.Distance.Between(s.obj.x,s.obj.y,
           visitor.node.x,visitor.node.y)<23){
-        this.hitFriendlyTooth(s.damage===2.5?2:.75);s.obj.destroy();continue;
+        this.hitFriendlyTooth(s.damage===2.5?1.7:.55);s.obj.destroy();continue;
       }
       for(const e of this.enemies){if(!e.alive)continue;
         if(Phaser.Math.Distance.Between(s.obj.x,s.obj.y,e.node.x,e.node.y)<(e.boss?54:19)){
