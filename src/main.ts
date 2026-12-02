@@ -16,7 +16,7 @@ const LEVELS=[
  {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:31,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
-type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number;healthBar?:Phaser.GameObjects.Graphics;bossCore?:Phaser.GameObjects.Arc;bossSpikes?:Phaser.GameObjects.Arc[];damageStage?:number};
+type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';maneuver:'retreat'|'burst'|'feint'|'scatter'|null;maneuverLeft:number;maneuverCooldown:number;retreatLeft:number;maneuverDirection:number;rage:number;targetX:number;decision:number;turn:number;waveY:number;healthBar?:Phaser.GameObjects.Graphics;bossCore?:Phaser.GameObjects.Arc;bossSpikes?:Phaser.GameObjects.Arc[];damageStage?:number};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
 type ToothInvader={node:Phaser.GameObjects.Container;age:number;seed:number;hp:number;lastHit:number;halo:Phaser.GameObjects.Arc};
 type DefenseShot={obj:Phaser.GameObjects.Arc;target:Enemy|null;speed:number};
@@ -553,7 +553,7 @@ class Game extends Phaser.Scene{
     const hp=boss?76:[2.2,3.8,4.4,2.4,4.8,5.1][k];
     const initialMode=this.level===1?'formation':this.level>=3&&group>=0?'swarm':'formation';
     this.enemies.push({node,hp,max:hp,kind:k,vx:(Math.random()<.5?-1:1)*(cfg.speed*.75+k*3),vy:boss?8:cfg.speed*(k===3?1.18:.82),phase:Math.random()*6.2,
-      alive:true,boss,split,group,mode:boss?'orbit':initialMode,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar,bossCore,bossSpikes:boss?bossSpikes:undefined,damageStage:0});
+      alive:true,boss,split,group,mode:boss?'orbit':initialMode,maneuver:null,maneuverLeft:0,maneuverCooldown:4+Math.random()*5,retreatLeft:0,maneuverDirection:Math.random()<.5?-1:1,rage:0,targetX:px,decision:.7+Math.random()*1.5,turn:Math.random()<.5?1:-1,waveY:y,healthBar,bossCore,bossSpikes:boss?bossSpikes:undefined,damageStage:0});
   }
   private drawBossHealth(g:Phaser.GameObjects.Graphics,ratio:number){
     g.clear();
@@ -851,9 +851,44 @@ class Game extends Phaser.Scene{
     for(const e of this.enemies)if(e.alive&&e.group>=0){
       const arr=groups.get(e.group)||[];arr.push(e);groups.set(e.group,arr);
     }
+    // Only a minority of regular invaders perform an advanced maneuver at once.
+    // Boss scripting and the friendly Tooth Invader are intentionally excluded.
+    const regular=this.enemies.filter(e=>e.alive&&!e.boss);
+    const cap=this.level>=3?Math.max(1,Math.floor(regular.length*.27)):0;
+    let active=regular.filter(e=>e.maneuver!==null).length;
     for(const e of this.enemies){
       if(!e.alive)continue;
       e.phase+=dt;e.decision-=dt;
+      if(e.maneuverCooldown>0)e.maneuverCooldown-=dt;
+      if(e.maneuver){
+        e.maneuverLeft-=dt;
+        if(e.maneuverLeft<=0||(e.maneuver==='retreat'&&e.retreatLeft<=0)){
+          e.maneuver=null;e.maneuverLeft=0;e.retreatLeft=0;
+          e.maneuverCooldown=4+Math.random()*5;
+          active=Math.max(0,active-1);
+        }
+      }
+      // Intensity follows the player's performance, not merely the level.
+      // Successful streaks make some creatures more evasive; struggling players
+      // meet fewer special maneuvers. No additional spawns or health changes.
+      if(this.level>=3&&!e.boss&&!e.maneuver&&e.maneuverCooldown<=0&&
+        active<cap&&e.node.y>172&&e.node.y<475){
+        const skill=Phaser.Math.Clamp(this.hitsInRow/6+.30*this.aggression/10,0,1);
+        const chance=.25+skill*.27+(this.level-3)*.035;
+        if(Math.random()<chance){
+          const roll=Math.random();
+          const type=e.kind===3&&roll<.34?'retreat':
+            this.level===3?(roll<.47?'retreat':'burst'):
+            this.level===4?(roll<.25?'retreat':roll<.57?'feint':roll<.79?'burst':'scatter'):
+            roll<.22?'retreat':roll<.49?'feint':roll<.75?'burst':'scatter';
+          e.maneuver=type;
+          e.maneuverLeft=type==='retreat'?1.5:type==='burst'?.72:type==='feint'?.88:1.55;
+          e.retreatLeft=type==='retreat'?55+Math.random()*35:0;
+          e.maneuverDirection=e.vx>=0?1:-1;
+          e.maneuverCooldown=5+Math.random()*4;
+          active++;
+        }else e.maneuverCooldown=1.6+Math.random()*2.2;
+      }
       if(e.decision<=0){
         const pressure=Math.min(1,this.aggression/10);
         if(this.level>=2&&!e.boss){
@@ -882,6 +917,21 @@ class Game extends Phaser.Scene{
       }else{
         forceX+=Math.sin(now*.88+e.group*.65)*26;
       }
+      if(e.maneuver==='burst'){
+        // A brief lateral dash, followed by several seconds of recovery.
+        forceX+=e.maneuverDirection*(83+this.level*9);
+      }else if(e.maneuver==='feint'){
+        // Sell the original direction, then reverse for a short surprise.
+        const side=e.maneuverLeft>.44?e.maneuverDirection:-e.maneuverDirection;
+        forceX+=side*119;
+      }else if(e.maneuver==='scatter'){
+        // Temporarily open up the cluster when shots approach.
+        const center=mates.length>1?
+          mates.reduce((sum,m)=>sum+m.node.x,0)/mates.length:W/2;
+        const sign=e.node.x===center?e.maneuverDirection:
+          e.node.x<center?-1:1;
+        forceX+=sign*70+Math.sin(now*3+e.phase)*17;
+      }
       // Even the Classics react to approaching projectiles. Predict the
       // shot's path (shots travel upward), then make a small evasive move.
       // Avoidance is imperfect: aiming and moving still reward the player.
@@ -904,8 +954,10 @@ class Game extends Phaser.Scene{
       }
       const speed=(cfg.speed+e.kind*3)*(1+Math.min(.32,e.rage*.055)+Math.min(.16,this.aggression*.018));
       const burst=e.boss&&Math.sin(now*.68)>0.65?2.45:1;
-      const maxX=e.boss?92*burst:speed*2.1;
-      e.node.x+=Phaser.Math.Clamp((e.boss?0:e.vx)+forceX,-maxX,maxX)*dt;
+      const maxX=e.boss?92*burst:speed*2.1*
+        (e.maneuver==='burst'?1.95:e.maneuver==='feint'?1.55:1);
+      const sideSpeed=e.maneuver==='burst'?1.35:1;
+      e.node.x+=Phaser.Math.Clamp((e.boss?0:e.vx)*sideSpeed+forceX,-maxX,maxX)*dt;
       const dive=e.mode==='dive'||e.mode==='rage';
       if(e.boss){
         // Flee upward from time to time; later make a dangerous charge at
@@ -917,7 +969,15 @@ class Game extends Phaser.Scene{
           const destination=flee?183:283+Math.sin(now*.58)*43;
           e.node.y=Phaser.Math.Linear(e.node.y,destination,Math.min(1,dt*(flee?2.2:1.6)));
         }
-      }else e.node.y+=cfg.speed*(e.kind===3?1.18:.8)*(dive?1.45:1)*(1+Math.min(.2,e.rage*.045))*dt;
+      }else if(e.maneuver==='retreat'&&e.retreatLeft>0){
+        // A real upward escape, never off-screen or beyond ~90 pixels.
+        const rise=Math.min(e.retreatLeft,80*dt,Math.max(0,e.node.y-155));
+        e.node.y-=rise;e.retreatLeft-=rise;
+      }else{
+        const speedPulse=e.maneuver==='burst'?1.16:1;
+        e.node.y+=cfg.speed*(e.kind===3?1.18:.8)*(dive?1.45:1)*
+          (1+Math.min(.2,e.rage*.045))*speedPulse*dt;
+      }
       if(e.kind===3)e.node.angle=Math.sin(now*2+e.phase)*26;
       else if(e.kind===5)e.node.angle=Math.sin(now*1.4+e.phase)*10;
       const edge=e.boss?54:27;
