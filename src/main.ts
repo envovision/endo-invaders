@@ -87,6 +87,7 @@ class Game extends Phaser.Scene{
       this.soundLabel.setText(this.retroSoundOn?'RETROSOUND ON ♪':'RETROSOUND OFF');
       this.soundLabel.setColor(this.retroSoundOn?'#9bffe6':'#9baabb');
       this.soundtrack.setMuted(!this.retroSoundOn||this.isPaused);
+      this.soundLab?.setRetroMode(this.retroSoundOn);
       // Switching soundtracks never mutes the environment or weapon FX.
     });
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',14,'#c9dded').setOrigin(.5);
@@ -208,6 +209,7 @@ class Game extends Phaser.Scene{
         this.audioEngine=new GameAudioEngine();
         this.soundtrack.unlock(this.audioEngine.ctx,this.audioEngine.musicBus);
         this.soundtrack.setMuted(!this.retroSoundOn);
+        this.soundLab?.setRetroMode(this.retroSoundOn);
         this.soundLab?.onAudioReady(this.audioEngine);
       }
       this.audioEngine.unlock();
