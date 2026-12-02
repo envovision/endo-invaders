@@ -52,6 +52,7 @@ class Game extends Phaser.Scene{
   private toothInvaderCount=0;
   private toothDefenseLeft=0;
   private toothDefenseCooldown=0;
+  private toothRescueActive=false;
   private defenseShots:DefenseShot[]=[];
   private toothHint?:Phaser.GameObjects.Text;
   private toothHintUntil=0;
@@ -492,7 +493,7 @@ class Game extends Phaser.Scene{
     this.toothInvader?.node.destroy();this.toothInvader=undefined;
     this.toothHint?.destroy();this.toothHint=undefined;
     this.enemies=[];this.shots=[];this.particles=[];this.defenseShots=[];
-    this.toothDefenseLeft=0;this.toothInvaderCount=0;
+    this.toothDefenseLeft=0;this.toothInvaderCount=0;this.toothRescueActive=false;
     this.teeth.forEach(t=>{if(t.intact)t.art.setAlpha(1)});
     this.glass.clear();
   }
@@ -668,6 +669,8 @@ class Game extends Phaser.Scene{
     if(count===0)return;
     this.toothDefenseLeft=5.2;
     this.toothDefenseCooldown=0;
+    this.toothRescueActive=true;
+    this.activeControlPointerId=null;
     for(const tooth of this.teeth){
       if(!tooth.intact)continue;
       for(let j=0;j<2;j++)this.bossFragment(tooth.x,MOLAR_Y+Phaser.Math.Between(-8,8),0x92ffdc);
@@ -675,6 +678,78 @@ class Game extends Phaser.Scene{
     this.audioEngine?.toothDefense(x,MOLAR_Y);
     this.showToothHint('TOOTH DEFENSE ACTIVATED!',4);
     this.cameras.main.flash(240,110,255,207,false);
+  }
+  // Finishing move: the friendly tooth really saves the level.
+  // Stop enemy movement/spawning while the whole tooth row fires,
+  // then credit the remaining invaders and show a dedicated result screen.
+  private completeToothRescue(){
+    if(!this.toothRescueActive||this.ended)return;
+    this.toothRescueActive=false;
+    this.started=false;this.ended=true;this.activeControlPointerId=null;
+    this.bossDeathPending=false;
+    this.toothHint?.destroy();this.toothHint=undefined;
+    this.defenseShots.forEach(s=>s.obj.destroy());this.defenseShots=[];
+    for(const enemy of this.enemies){
+      if(!enemy.alive)continue;
+      const {x,y}=enemy.node;
+      enemy.alive=false;
+      this.splash(x,y,COLORS[enemy.kind],enemy.boss);
+      if(enemy.boss){
+        for(let i=0;i<20;i++)this.bossFragment(
+          x+Phaser.Math.Between(-34,34),y+Phaser.Math.Between(-27,27),
+          i%3===0?0xc6ffde:COLORS[enemy.kind],true);
+        this.bossDefeated=true;
+      }
+      enemy.node.destroy();
+      this.cleared++;
+      if(this.level===5&&!enemy.boss)this.escortKills++;
+      this.score+=enemy.boss?1500:Math.round((enemy.kind+1)*25);
+    }
+    this.enemies=[];
+    this.shots.forEach(s=>s.obj.destroy());this.shots=[];
+    this.teeth.forEach(t=>{if(t.intact)t.art.setAlpha(1)});
+    this.scoreLabel.setText('SCORE '+String(this.score).padStart(5,'0'));
+    this.saveData.unlocked=Math.max(this.saveData.unlocked,Math.min(5,this.level+1));
+    this.persist();
+    this.soundtrack.setCue(this.level===5?'complete':'win');
+    this.cameras.main.flash(420,137,255,207,false);
+    [660,880,1100].forEach((frequency,i)=>
+      this.time.delayedCall(i*140,()=>this.tone(frequency,.27,.12,'triangle')));
+    // Leave room for the final visual/sound flourish.
+    this.time.delayedCall(560,()=>{
+      if(this.ended&&!this.started)this.toothRescueScreen();
+    });
+  }
+  private toothRescueScreen(){
+    this.clearOverlay();
+    const bg=this.add.rectangle(W/2,H/2,W,H,0x081a27,1);
+    const glow=this.add.circle(W/2,215,155,0x3deac4,.13);
+    const ring=this.add.circle(W/2,217,116,0x4fe9c5,.06)
+      .setStrokeStyle(2,0xa0ffe4,.30);
+    this.overlay.add([bg,glow,ring]);
+    const heading=this.text(W/2,92,'CONGRATS!',38,'#a6ffe0').setOrigin(.5);
+    const statement=this.text(W/2,145,"YOU'VE SAVED THE TEETH.",22,'#f1fff8').setOrigin(.5);
+    const note=this.text(W/2,183,'The teeth fought back. The invaders are gone.',14,'#badce5')
+      .setOrigin(.5);
+    const status=this.text(W/2,267,'LEVEL '+this.level+' COMPLETE',19,'#9bffe6')
+      .setOrigin(.5);
+    const score=this.text(W/2,316,'SCORE '+String(this.score).padStart(5,'0'),23,'#ffd895')
+      .setOrigin(.5);
+    const teeth=this.text(W/2,365,
+      this.teeth.filter(t=>t.intact).length+' TEETH SAVED',17,'#d7fcec')
+      .setOrigin(.5);
+    this.overlay.add([heading,statement,note,status,score,teeth]);
+    if(this.level<5){
+      this.button(460,'NEXT LEVEL',()=>this.startLevel(this.level+1),314);
+    }else{
+      this.button(460,'PLAY AGAIN',()=>this.startLevel(1),314);
+    }
+    this.button(526,'REPLAY LEVEL',()=>this.startLevel(this.level),314);
+    this.button(592,'LEVEL SELECT',()=>this.menu('select'),314);
+    const intro=this.text(W/2,686,'BACK TO INTRO',16,'#b6d6e0')
+      .setOrigin(.5).setInteractive({useHandCursor:true});
+    intro.on('pointerdown',()=>this.introScreen());
+    this.overlay.add(intro);
   }
   private updateToothInvader(dt:number){
     if(this.level<3)return;
@@ -962,6 +1037,18 @@ class Game extends Phaser.Scene{
     this.musicTick();
     if(this.isPaused||!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
+    if(this.toothRescueActive){
+      // Cinematic finish: no new waves, breaches or player shots.
+      this.updateToothDefense(dt);
+      for(const p of this.particles){
+        p.ttl-=dt;p.obj.x+=p.vx*dt;p.obj.y+=p.vy*dt;p.vy+=230*dt;
+        p.obj.setAlpha(Math.max(0,p.ttl));if(p.ttl<=0)p.obj.destroy();
+      }
+      this.particles=this.particles.filter(p=>p.ttl>0);
+      this.glass.update(dt);
+      if(this.toothDefenseLeft<=0)this.completeToothRescue();
+      return;
+    }
     if(this.bossDeathPending){
       for(const p of this.particles){
         p.ttl-=dt;p.obj.x+=p.vx*dt;p.obj.y+=p.vy*dt;p.vy+=230*dt;
