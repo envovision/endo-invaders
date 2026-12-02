@@ -44,6 +44,7 @@ export class SoundLab{
   private musicSlider!:HTMLInputElement;
   private fxSlider!:HTMLInputElement;
   private ambientSlider!:HTMLInputElement;
+  private padSlider!:HTMLInputElement;
   constructor(private unlockAudio:()=>void){
     this.render();
     void this.restore();
@@ -51,7 +52,7 @@ export class SoundLab{
   onAudioReady(engine:GameAudioEngine){
     this.engine=engine;
     this.applyMix();
-    if(this.choice!=='original')void this.play(this.choice);
+    if(this.choice!=='original'&&this.loaded.has(this.choice))void this.play(this.choice);
   }
   private async restore(){
     for(const entry of TRACKS){
@@ -60,7 +61,10 @@ export class SoundLab{
         if(blob){await this.decode(entry.id,blob);this.markLoaded(entry.id);}
       }catch{this.setStatus('Private storage unavailable; samples can still be auditioned.')}
     }
-    const last=localStorage.getItem('endo-soundlab-track') as TrackId|null;
+    // New mixed-soundtrack experiment: default to the Soundscape Pad when
+    // previously imported. The old single-track preference is not reused.
+    let last:TrackId|null=null;
+    try{last=localStorage.getItem('endo-soundlab-mix-v1') as TrackId|null}catch{}
     if(last && (last==='original'||this.loaded.has(last)))this.choice=last;
     else if(this.loaded.has('soundscape'))this.choice='soundscape';
     this.selector.value=this.choice;
@@ -92,6 +96,7 @@ export class SoundLab{
       effects:Number(this.fxSlider.value)/100,
       ambient:Number(this.ambientSlider.value)/100
     });
+    this.engine.setPadLevel(Number(this.padSlider.value)/100);
   }
   private async play(id:TrackId){
     const buffer=id==='original'?undefined:this.loaded.get(id);
@@ -100,10 +105,10 @@ export class SoundLab{
     if(!this.engine)return;
     this.choice=id;
     this.selector.value=id;
-    try{localStorage.setItem('endo-soundlab-track',id)}catch{}
+    try{localStorage.setItem('endo-soundlab-mix-v1',id)}catch{}
     this.engine.playSoundLab(buffer);
-    const label=id==='original'?'Original Endo Invaders score':TRACKS.find(t=>t.id===id)?.label;
-    this.setStatus('Listening: '+label+' · local audio only');
+    const label=id==='original'?'Original score only':'Original score + '+TRACKS.find(t=>t.id===id)?.label;
+    this.setStatus('Listening: '+label+' · continuously looped, locally loaded');
   }
   private render(){
     const outer=document.createElement('details');
@@ -120,7 +125,7 @@ export class SoundLab{
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='First listening test: Soundscape Pad and Shiny Ambience against the original score. Files remain on this device.';
+    info.textContent='The original soundtrack plays in front, with Soundscape Pad looping softly underneath — including the intro. Shiny is an alternative. Tap the game once to activate audio.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
@@ -129,9 +134,9 @@ export class SoundLab{
     const selector=document.createElement('select');
     selector.style.cssText='width:100%;padding:9px;color:#edfff8;background:#163343;'+
       'border:1px solid #648f9f;border-radius:6px;touch-action:manipulation;';
-    selector.add(new Option('Original Endo Invaders','original'));
+    selector.add(new Option('Original only (no pad)','original'));
     TRACKS.forEach(t=>{
-      const option=new Option(t.label,t.id);
+      const option=new Option('Original + '+t.label,t.id);
       option.disabled=true;selector.add(option);
     });
     selector.addEventListener('change',()=>{void this.play(selector.value as TrackId)});
@@ -182,12 +187,13 @@ export class SoundLab{
     this.musicSlider=mkSlider('Music',75);
     this.fxSlider=mkSlider('Effects',88);
     this.ambientSlider=mkSlider('Ambient',20);
+    this.padSlider=mkSlider('Pad',27);
     const note=document.createElement('small');
     note.textContent='No files are sent to our server. Test with headphones; samples are stored locally in your browser.';
     note.style.cssText='color:#91b5bd;line-height:1.35;';
     body.append(note);
     this.status=document.createElement('div');
-    this.status.textContent='Add Soundscape Pad and Shiny Ambience to begin.';
+    this.status.textContent='Load Soundscape Pad once to enable the mixed soundtrack.';
     this.status.style.cssText='min-height:34px;color:#b5ffe3;font-size:12px;';
     body.append(this.status);
     outer.append(body);document.body.append(outer);
