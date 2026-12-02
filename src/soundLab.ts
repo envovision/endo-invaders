@@ -90,7 +90,8 @@ export class SoundLab{
       soundscape:this.loaded.get('soundscape'),
       shiny:this.loaded.get('shiny')
     });
-    this.engine.setAdaptiveEnabled(this.adaptiveEnabled&&!this.retroSoundOn);
+    this.engine.setAdaptiveEnabled(this.adaptiveEnabled);
+    this.engine.setRetroMode(this.retroSoundOn);
   }
   private applyMix(){
     if(!this.engine)return;
@@ -100,11 +101,12 @@ export class SoundLab{
       ambient:Number(this.ambientSlider.value)/100
     });
     this.engine.setPadLevel(Number(this.padSlider.value)/100);
-    this.engine.setAdaptiveEnabled(this.adaptiveEnabled&&!this.retroSoundOn);
+    this.engine.setAdaptiveEnabled(this.adaptiveEnabled);
+    this.engine.setRetroMode(this.retroSoundOn);
   }
   setRetroMode(enabled:boolean){
     this.retroSoundOn=enabled;
-    this.engine?.setAdaptiveEnabled(this.adaptiveEnabled&&!enabled);
+    this.engine?.setRetroMode(enabled);
   }
   private render(){
     const outer=document.createElement('details');
@@ -121,7 +123,7 @@ export class SoundLab{
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='GREEN: Shiny + Bass mix. RED: Soundscape Pad. RETROSOUND ON plays the original arcade music only. RETROSOUND OFF switches to Shiny + Bass / Soundscape Pad. Effects remain audible in both modes. WAVs stay on your device.';
+    info.textContent='GREEN: Shiny + Bass mix. RED: Soundscape Pad. RETROSOUND ON starts with the original arcade score, then crossfades to Soundscape Pad as defense reaches red. RETROSOUND OFF starts with Shiny + Bass and also fades to Soundscape near red. Effects always stay on. WAVs stay on your device.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
