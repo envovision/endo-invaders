@@ -1097,6 +1097,13 @@ class Game extends Phaser.Scene{
     if(holdingPointer||movingWithKeys)this.shoot(this.clock);
     this.steerEnemies(dt);
     this.updateToothInvader(dt);
+    if(this.toothRescueActive){
+      // The visitor may have touched the teeth during THIS frame:
+      // immediately enter the scripted rescue, before checking breaches.
+      this.updateToothDefense(dt);
+      this.glass.update(dt);
+      return;
+    }
     this.updateToothDefense(dt);
     // One subtle moving source at a time; music always remains dominant.
     if(!this.muted&&this.timeInLevel-this.lastSpatialMovement>(this.level===5?2.8:4.7)){
