@@ -300,6 +300,50 @@ export class GameAudioEngine{
     noise.start(now);noise.stop(now+(all?.54:.34));
     sub.onended=()=>p.disconnect();
   }
+  // Tooth Invader reaches the molars: a bright, rising orchestral/electronic cue.
+  toothDefense(x:number,y:number){
+    if(this.paused||this.ctx.state!=='running')return;
+    const c=this.ctx,now=c.currentTime,p=this.spatial(x,y);
+    const notes=[392,494,587,784];
+    notes.forEach((hz,i)=>{
+      const o=c.createOscillator(),v=c.createGain(),start=now+i*.09;
+      o.type=i%2?'triangle':'sine';
+      o.frequency.value=hz;
+      v.gain.setValueAtTime(.0001,start);
+      v.gain.linearRampToValueAtTime(.17,start+.025);
+      v.gain.exponentialRampToValueAtTime(.0001,start+.72);
+      o.connect(v);v.connect(p);o.start(start);o.stop(start+.75);
+    });
+    const low=c.createOscillator(),lg=c.createGain();
+    low.type='sine';low.frequency.setValueAtTime(165,now);
+    low.frequency.exponentialRampToValueAtTime(65,now+.68);
+    lg.gain.setValueAtTime(.0001,now);
+    lg.gain.linearRampToValueAtTime(.30,now+.08);
+    lg.gain.exponentialRampToValueAtTime(.0001,now+.8);
+    low.connect(lg);lg.connect(p);low.start(now);low.stop(now+.82);
+    low.onended=()=>p.disconnect();
+  }
+  // Strong collective firing with a short midrange report and tight bass impact.
+  toothVolley(x:number,y:number){
+    if(this.paused||this.ctx.state!=='running')return;
+    const c=this.ctx,now=c.currentTime,p=this.spatial(x,y);
+    const o=c.createOscillator(),v=c.createGain();
+    o.type='sawtooth';
+    o.frequency.setValueAtTime(540,now);
+    o.frequency.exponentialRampToValueAtTime(115,now+.15);
+    v.gain.setValueAtTime(.0001,now);
+    v.gain.linearRampToValueAtTime(.21,now+.012);
+    v.gain.exponentialRampToValueAtTime(.0001,now+.19);
+    o.connect(v);v.connect(p);o.start(now);o.stop(now+.20);
+    const source=c.createBufferSource(),bp=c.createBiquadFilter(),gain=c.createGain();
+    source.buffer=this.noiseBuffer;bp.type='bandpass';bp.frequency.value=980;
+    gain.gain.setValueAtTime(.0001,now);
+    gain.gain.linearRampToValueAtTime(.23,now+.009);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+.115);
+    source.connect(bp);bp.connect(gain);gain.connect(p);
+    source.start(now);source.stop(now+.13);
+    o.onended=()=>p.disconnect();
+  }
   // Restrained position-dependent shimmer for creature movement and boss retreats.
   movement(x:number,y:number,boss=false){
     if(this.paused||this.ctx.state!=='running')return;
