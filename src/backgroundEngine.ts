@@ -14,8 +14,6 @@ type Star={
   node:Phaser.GameObjects.Container;
   cool:Phaser.GameObjects.Graphics;
   warm:Phaser.GameObjects.Graphics;
-  glowCool:Phaser.GameObjects.Arc;
-  glowWarm:Phaser.GameObjects.Arc;
   x:number;y:number;size:number;phase:number;depth:number;baseAlpha:number;
   slowRate:number;colorPhase:number;
 };
@@ -49,25 +47,25 @@ export class GamescapeBackground{
     // Four deliberately uneven, clearly recognisable stars. All are in
     // the open playfield rather than under HUD and weapon selection.
     const positions=[
-      {x:.15,y:.32,size:4.9,alpha:.48,depth:.18},
-      {x:.77,y:.38,size:7.3,alpha:.54,depth:.42},
-      {x:.28,y:.56,size:8.6,alpha:.61,depth:.72},
-      {x:.87,y:.69,size:6.0,alpha:.54,depth:1.0}
+      // Top-left star sits above the score bar, away from title and controls.
+      {x:.105,y:.055,size:6.1,alpha:.53,depth:.18},
+      {x:.77,y:.38,size:8.8,alpha:.59,depth:.42},
+      {x:.28,y:.56,size:10.1,alpha:.66,depth:.72},
+      {x:.87,y:.69,size:7.3,alpha:.59,depth:1.0}
     ];
     const stars:Star[]=[];
     for(let i=0;i<positions.length;i++){
       const p=positions[i];
       const x=this.width*p.x,y=this.height*p.y;
       const node=this.scene.add.container(x,y);
-      const glowCool=this.scene.add.circle(0,0,p.size*2.7,0x68bbd8,.055);
-      const glowWarm=this.scene.add.circle(0,0,p.size*2.7,0x9a394d,0);
       const cool=this.scene.add.graphics(),warm=this.scene.add.graphics();
       this.drawStar(cool,p.size,0xb6dfeb);
       this.drawStar(warm,p.size,0xa65065);
       warm.setAlpha(0);
-      node.add([glowCool,glowWarm,cool,warm]);
+      // Star silhouette only: no circular halo or glow discs.
+      node.add([cool,warm]);
       container.add(node);
-      stars.push({node,cool,warm,glowCool,glowWarm,x,y,size:p.size,
+      stars.push({node,cool,warm,x,y,size:p.size,
         phase:i*1.63+.21,depth:p.depth,baseAlpha:p.alpha,
         slowRate:.21+i*.047,colorPhase:i*1.83});
     }
@@ -120,11 +118,8 @@ export class GamescapeBackground{
         // polygons with their interpolated colors each frame.
         star.cool.clear();
         this.drawStar(star.cool,star.size,hex);
-        star.glowCool.setFillStyle(hex,1);
         star.cool.setAlpha(strength*(1-this.danger));
         star.warm.setAlpha(strength*this.danger*.90);
-        star.glowCool.setAlpha((.052+this.sound*.035)*(1-this.danger));
-        star.glowWarm.setAlpha((.040+this.sound*.028)*this.danger);
       }
     }
   }
