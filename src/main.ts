@@ -3,6 +3,7 @@ import './style.css';
 import {GameAudioEngine,MusicDirector} from './music';
 import {SoundLab} from './soundLab';
 import {GlassSlime} from './glassSlime';
+import {GamescapeBackground} from './backgroundEngine';
 
 const W=390, H=780;
 // The dental instruments defend the molars from ABOVE, not from behind them.
@@ -25,6 +26,7 @@ type Save={unlocked:number;bests:number[];lasts:number[];total:number};
 function loadSave():Save{try{const raw=localStorage.getItem(SAVE);if(raw){const v=JSON.parse(raw) as Save;return {unlocked:Math.min(5,Math.max(1,v.unlocked||1)),bests:Array.from({length:5},(_,i)=>Number(v.bests?.[i])||0),lasts:Array.from({length:5},(_,i)=>Number(v.lasts?.[i])||0),total:v.total||0};}}catch{}return {unlocked:1,bests:[0,0,0,0,0],lasts:[0,0,0,0,0],total:0};}
 class Game extends Phaser.Scene{
   private enemies:Enemy[]=[];private shots:Shot[]=[];private particles:Particle[]=[];private glass!:GlassSlime;
+  private background!:GamescapeBackground;
   private player!:Phaser.GameObjects.Container;private pen!:Phaser.GameObjects.Graphics;private scoreLabel!:Phaser.GameObjects.Text;
   private header!:Phaser.GameObjects.Text;private meter!:Phaser.GameObjects.Rectangle;private progressLabel!:Phaser.GameObjects.Text;
   private weaponLabel!:Phaser.GameObjects.Text;private soundLabel!:Phaser.GameObjects.Text;
@@ -63,7 +65,8 @@ class Game extends Phaser.Scene{
   }
   create(){
     this.cameras.main.setBackgroundColor('#07101f');
-    for(let i=0;i<75;i++)this.add.circle(Math.random()*W,Math.random()*H,Math.random()*1.5+.4,0x44658c,Math.random()*.45+.1);
+    // Classic dark starfield, now managed by the reusable five-part Gamescape background system.
+    this.background=new GamescapeBackground(this,W,H);
     const homeTitle=this.text(W/2,24,'ENDO INVADERS',25,'#9bffe6').setOrigin(.5)
       .setInteractive({useHandCursor:true});
     homeTitle.on('pointerdown',()=>{
@@ -504,7 +507,7 @@ class Game extends Phaser.Scene{
   }
   private startLevel(n:number){
     if(this.isPaused)this.setPaused(false);
-    this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
+    this.clearWorld();this.level=n;this.background.setLevel(n);this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
     this.timeInLevel=0;this.clock=0;this.lastSpatialMovement=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.activeControlPointerId=null;this.toothInvaderCount=0;this.toothDefenseLeft=0;this.toothDefenseCooldown=0;this.toothHintUntil=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
@@ -1100,6 +1103,13 @@ class Game extends Phaser.Scene{
       else if(!danger&&this.soundtrack.currentCue==='danger')this.soundtrack.setCue('play');
     }
     this.musicTick();
+    this.background.update(delta/1000,{
+      elapsed:this.timeInLevel,defense:this.integrity,
+      playing:this.started&&!this.ended,
+      danger:this.started&&this.integrity<40,
+      audioEnergy:this.audioEngine?.getAtmosphereEnergy()??0,
+      paused:this.isPaused
+    });
     if(this.isPaused||!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
     if(this.toothRescueActive){
