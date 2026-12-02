@@ -17,6 +17,7 @@ type Star={
   glowCool:Phaser.GameObjects.Arc;
   glowWarm:Phaser.GameObjects.Arc;
   x:number;y:number;size:number;phase:number;depth:number;baseAlpha:number;
+  slowRate:number;colorPhase:number;
 };
 type Sky={container:Phaser.GameObjects.Container;stars:Star[]};
 export class GamescapeBackground{
@@ -48,10 +49,10 @@ export class GamescapeBackground{
     // Four deliberately uneven, clearly recognisable stars. All are in
     // the open playfield rather than under HUD and weapon selection.
     const positions=[
-      {x:.15,y:.32,size:3.2,alpha:.40,depth:.18},
-      {x:.77,y:.38,size:5.0,alpha:.49,depth:.42},
-      {x:.28,y:.56,size:6.4,alpha:.54,depth:.72},
-      {x:.87,y:.69,size:4.1,alpha:.47,depth:1.0}
+      {x:.15,y:.32,size:4.9,alpha:.48,depth:.18},
+      {x:.77,y:.38,size:7.3,alpha:.54,depth:.42},
+      {x:.28,y:.56,size:8.6,alpha:.61,depth:.72},
+      {x:.87,y:.69,size:6.0,alpha:.54,depth:1.0}
     ];
     const stars:Star[]=[];
     for(let i=0;i<positions.length;i++){
@@ -67,7 +68,8 @@ export class GamescapeBackground{
       node.add([glowCool,glowWarm,cool,warm]);
       container.add(node);
       stars.push({node,cool,warm,glowCool,glowWarm,x,y,size:p.size,
-        phase:i*1.63+.21,depth:p.depth,baseAlpha:p.alpha});
+        phase:i*1.63+.21,depth:p.depth,baseAlpha:p.alpha,
+        slowRate:.21+i*.047,colorPhase:i*1.83});
     }
     const sky={container,stars};
     this.skies.push(sky);
@@ -93,17 +95,33 @@ export class GamescapeBackground{
       ...this.skies.filter(sky=>sky.container.active));
     for(const sky of this.skies){
       for(const star of sky.stars){
-        const t=this.time*(.14+.09*star.depth)+star.phase;
-        // Bigger, nearer stars drift fractionally further.
+        const t=this.time*star.slowRate+star.phase;
+        // Independent, slow behaviour in each depth plane: drift, brightness
+        // and size change on different cycles, never pulsing in unison.
         star.node.x=star.x+Math.sin(t)*star.depth*2.5;
         star.node.y=star.y+Math.cos(t*.57)*star.depth*1.4;
-        const twinkle=Math.sin(t*.85)*.055;
+        const sizeBreath=1+.13*Math.sin(this.time*(.31+star.depth*.071)+star.phase);
+        star.node.setScale(sizeBreath);
+        const twinkle=Math.sin(t*.85)*.08;
         const strength=Phaser.Math.Clamp(
-          star.baseAlpha+twinkle+this.sound*.10,.27,.68);
+          star.baseAlpha+twinkle+this.sound*.11,.31,.78);
+        // Slow cool-tone travel: ice blue -> teal -> soft lavender, while
+        // the wine-red danger tint retains priority below 42% defense.
+        const colorPhase=this.time*.115+star.colorPhase;
+        const palette=[0xbce7f3,0x9fe5d6,0xcabce8,0xbce7f3];
+        const position=((Math.sin(colorPhase)+1)*.5)*2;
+        const index=Math.min(1,Math.floor(position));
+        const mix=position-index;
+        const left=Phaser.Display.Color.IntegerToColor(palette[index]);
+        const right=Phaser.Display.Color.IntegerToColor(palette[index+1]);
+        const color=Phaser.Display.Color.Interpolate.ColorWithColor(left,right,100,Math.round(mix*100));
+        const hex=Phaser.Display.Color.GetColor(color.r,color.g,color.b);
+        star.cool.setTint(hex);
+        star.glowCool.setFillStyle(hex,1);
         star.cool.setAlpha(strength*(1-this.danger));
-        star.warm.setAlpha(strength*this.danger*.85);
-        star.glowCool.setAlpha((.042+this.sound*.033)*(1-this.danger));
-        star.glowWarm.setAlpha((.036+this.sound*.022)*this.danger);
+        star.warm.setAlpha(strength*this.danger*.90);
+        star.glowCool.setAlpha((.052+this.sound*.035)*(1-this.danger));
+        star.glowWarm.setAlpha((.040+this.sound*.028)*this.danger);
       }
     }
   }
