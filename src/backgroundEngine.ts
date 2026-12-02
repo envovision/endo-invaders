@@ -116,7 +116,10 @@ export class GamescapeBackground{
         const right=Phaser.Display.Color.IntegerToColor(palette[index+1]);
         const color=Phaser.Display.Color.Interpolate.ColorWithColor(left,right,100,Math.round(mix*100));
         const hex=Phaser.Display.Color.GetColor(color.r,color.g,color.b);
-        star.cool.setTint(hex);
+        // Phaser Graphics has no tint setter; redraw only four tiny
+        // polygons with their interpolated colors each frame.
+        star.cool.clear();
+        this.drawStar(star.cool,star.size,hex);
         star.glowCool.setFillStyle(hex,1);
         star.cool.setAlpha(strength*(1-this.danger));
         star.warm.setAlpha(strength*this.danger*.90);
