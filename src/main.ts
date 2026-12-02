@@ -18,6 +18,8 @@ const LEVELS=[
 const SAVE='endo-invaders-progress-v1';
 type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number;healthBar?:Phaser.GameObjects.Graphics;bossCore?:Phaser.GameObjects.Arc;bossSpikes?:Phaser.GameObjects.Arc[];damageStage?:number};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
+type ToothInvader={node:Phaser.GameObjects.Container;age:number;seed:number};
+type DefenseShot={obj:Phaser.GameObjects.Arc;target:Enemy|null;speed:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
 type Save={unlocked:number;bests:number[];lasts:number[];total:number};
 function loadSave():Save{try{const raw=localStorage.getItem(SAVE);if(raw){const v=JSON.parse(raw) as Save;return {unlocked:Math.min(5,Math.max(1,v.unlocked||1)),bests:Array.from({length:5},(_,i)=>Number(v.bests?.[i])||0),lasts:Array.from({length:5},(_,i)=>Number(v.lasts?.[i])||0),total:v.total||0};}}catch{}return {unlocked:1,bests:[0,0,0,0,0],lasts:[0,0,0,0,0],total:0};}
@@ -44,6 +46,13 @@ class Game extends Phaser.Scene{
   private audioEngine?:GameAudioEngine;private muted=false;private soundtrack=new MusicDirector();
   private soundLab?:SoundLab;
   private lastSpatialMovement=0;
+  private toothInvader?:ToothInvader;
+  private toothInvaderCount=0;
+  private toothDefenseLeft=0;
+  private toothDefenseCooldown=0;
+  private defenseShots:DefenseShot[]=[];
+  private toothHint?:Phaser.GameObjects.Text;
+  private toothHintUntil=0;
   constructor(){super('Game');}
   private text(x:number,y:number,value:string,size=14,color='#e5f7ff'){
     const t=this.add.text(x,y,value,{fontFamily:'Arial, sans-serif',fontSize:size+'px',fontStyle:'bold',color});
@@ -457,13 +466,19 @@ class Game extends Phaser.Scene{
     }
   }
   private clearWorld(){
-    this.enemies.forEach(e=>e.node.destroy());this.shots.forEach(s=>s.obj.destroy());this.particles.forEach(p=>p.obj.destroy());this.glass.clear();
-    this.enemies=[];this.shots=[];this.particles=[];
+    this.enemies.forEach(e=>e.node.destroy());this.shots.forEach(s=>s.obj.destroy());
+    this.particles.forEach(p=>p.obj.destroy());this.defenseShots.forEach(s=>s.obj.destroy());
+    this.toothInvader?.node.destroy();this.toothInvader=undefined;
+    this.toothHint?.destroy();this.toothHint=undefined;
+    this.enemies=[];this.shots=[];this.particles=[];this.defenseShots=[];
+    this.toothDefenseLeft=0;this.toothInvaderCount=0;
+    this.teeth.forEach(t=>{if(t.intact)t.art.setAlpha(1)});
+    this.glass.clear();
   }
   private startLevel(n:number){
     if(this.isPaused)this.setPaused(false);
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
-    this.timeInLevel=0;this.clock=0;this.lastSpatialMovement=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.activeControlPointerId=null;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
+    this.timeInLevel=0;this.clock=0;this.lastSpatialMovement=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.activeControlPointerId=null;this.toothInvaderCount=0;this.toothDefenseLeft=0;this.toothDefenseCooldown=0;this.toothHintUntil=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText(n===5?'BOSS + '+this.escortTarget+' INVADERS':'0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
@@ -561,6 +576,135 @@ class Game extends Phaser.Scene{
             j===0?0xf9a8d7:color,true);
       }
     }
+  }
+  // A deliberately non-hostile exception to the usual shooter rule.
+  // From level 3 onwards the player benefits from NOT shooting this creature.
+  private spawnToothInvader(){
+    if(this.toothInvader||this.toothDefenseLeft>0)return;
+    const seed=Math.random()*Math.PI*2;
+    const x=Phaser.Math.Between(63,W-63),y=176;
+    const body=this.add.container(0,0);
+    const halo=this.add.circle(0,0,29,0x82ffdf,.10).setStrokeStyle(2,0x8cffe5,.58);
+    const crown=this.add.graphics();
+    crown.fillStyle(0xf4f8e9,1);
+    crown.fillRoundedRect(-15,-18,30,27,9);
+    crown.fillTriangle(-13,6,-8,24,-1,8);
+    crown.fillTriangle(2,8,9,24,14,6);
+    crown.lineStyle(2,0x77dfc6,.88);crown.strokeRoundedRect(-15,-18,30,27,9);
+    const leftEye=this.add.circle(-6,-6,2.4,0x184b53);
+    const rightEye=this.add.circle(6,-6,2.4,0x184b53);
+    const smile=this.add.arc(0,3,7,18,162,false,0x257a79,0).setStrokeStyle(2,0x257a79);
+    body.add([halo,crown,leftEye,rightEye,smile]);
+    const node=this.add.container(x,y,[body]).setDepth(8);
+    this.toothInvader={node,age:0,seed};
+    this.toothInvaderCount++;
+    this.tone(650,.18,.12,'sine',x,y);
+    this.tone(930,.22,.07,'sine',x,y);
+    this.showToothHint('A NEW INVADER?',2.4);
+  }
+  private showToothHint(message:string,seconds:number){
+    this.toothHint?.destroy();
+    const label=this.text(W/2,185,message,17,'#baffdf').setOrigin(.5).setDepth(20);
+    this.toothHint=label;
+    this.toothHintUntil=this.timeInLevel+seconds;
+  }
+  private shootFriendlyTooth(){
+    const t=this.toothInvader;if(!t)return;
+    const {x,y}=t.node;
+    for(let i=0;i<9;i++)this.bossFragment(x+Phaser.Math.Between(-12,12),
+      y+Phaser.Math.Between(-14,14),0xb6fff1);
+    t.node.destroy();this.toothInvader=undefined;
+    this.tone(240,.28,.09,'triangle',x,y);
+    this.showToothHint('NOT EVERYTHING IS YOUR ENEMY',3);
+  }
+  private activateToothDefense(){
+    const t=this.toothInvader;if(!t)return;
+    const {x}=t.node;
+    t.node.destroy();this.toothInvader=undefined;
+    const count=this.teeth.filter(tooth=>tooth.intact).length;
+    if(count===0)return;
+    this.toothDefenseLeft=5.2;
+    this.toothDefenseCooldown=0;
+    for(const tooth of this.teeth){
+      if(!tooth.intact)continue;
+      for(let j=0;j<2;j++)this.bossFragment(tooth.x,MOLAR_Y+Phaser.Math.Between(-8,8),0x92ffdc);
+    }
+    this.audioEngine?.toothDefense(x,MOLAR_Y);
+    this.showToothHint('TOOTH DEFENSE ACTIVATED!',4);
+    this.cameras.main.flash(240,110,255,207,false);
+  }
+  private updateToothInvader(dt:number){
+    if(this.level<3)return;
+    // A single chance in level 3 / 4; two tactical chances in Outbreak.
+    const spawnAt=this.toothInvaderCount===0?12:this.level===5&&this.toothInvaderCount===1?52:Infinity;
+    if(!this.toothInvader&&this.toothDefenseLeft<=0&&this.timeInLevel>spawnAt)
+      this.spawnToothInvader();
+    const t=this.toothInvader;
+    if(t){
+      t.age+=dt;
+      // Broad, varied patrol; slow descent gives a meaningful no-shoot choice.
+      const speed=(this.level===5?16:13.3);
+      t.node.y+=dt*speed;
+      t.node.x=Phaser.Math.Clamp(
+        W/2+Math.sin(t.age*.81+t.seed)*133+Math.sin(t.age*1.76+t.seed*.7)*37,
+        30,W-30);
+      t.node.angle=Math.sin(t.age*1.6)*11;
+      t.node.setScale(1+Math.sin(t.age*3.1)*.055);
+      if(t.node.y>=MOLAR_Y-22)this.activateToothDefense();
+    }
+    if(this.toothHint&&this.timeInLevel>=this.toothHintUntil){
+      this.toothHint.destroy();this.toothHint=undefined;
+    }
+  }
+  private updateToothDefense(dt:number){
+    if(this.toothDefenseLeft<=0&&this.defenseShots.length===0)return;
+    if(this.toothDefenseLeft>0){
+      this.toothDefenseLeft=Math.max(0,this.toothDefenseLeft-dt);
+      this.toothDefenseCooldown-=dt;
+      for(const tooth of this.teeth){
+        if(tooth.intact)tooth.art.setAlpha(.70+.30*Math.abs(Math.sin(this.timeInLevel*9+tooth.x*.13)));
+      }
+      if(this.toothDefenseCooldown<=0){
+        this.toothDefenseCooldown=.31;
+        const intact=this.teeth.filter(t=>t.intact);
+        const targets=this.enemies.filter(e=>e.alive);
+        if(intact.length&&targets.length){
+          // The player still has work to do; no instant-win laser barrage.
+          const volleys=Math.min(3,Math.max(1,Math.ceil(intact.length/4)));
+          for(let i=0;i<volleys;i++){
+            const tooth=intact[(Math.floor(this.timeInLevel*7)+i*3)%intact.length];
+            const target=targets[(i+Math.floor(this.timeInLevel*3))%targets.length];
+            const obj=this.add.circle(tooth.x,MOLAR_Y-16,3.8,0x9fffe0,1)
+              .setStrokeStyle(1,0xf6fffc).setDepth(9);
+            this.defenseShots.push({obj,target,speed:360});
+          }
+          this.audioEngine?.toothVolley(intact[Math.floor(Math.random()*intact.length)].x,MOLAR_Y);
+        }
+      }
+      if(this.toothDefenseLeft===0)this.teeth.forEach(t=>{if(t.intact)t.art.setAlpha(1)});
+    }
+    for(const shot of this.defenseShots){
+      if(!shot.obj.active)continue;
+      const e=shot.target?.alive?shot.target:null;
+      const destinationX=e?e.node.x:shot.obj.x;
+      const destinationY=e?e.node.y:100;
+      const dx=destinationX-shot.obj.x,dy=destinationY-shot.obj.y;
+      const distance=Math.hypot(dx,dy);
+      const step=shot.speed*dt;
+      if(distance<Math.max(15,step)){
+        if(e&&e.alive){
+          // A friendly volley can wound the boss, never finish him.
+          const damage=e.boss?Math.max(0,Math.min(1.7,(e.hp-1)/1.25)):3.2;
+          if(damage>0)this.hit(e,damage);
+        }
+        shot.obj.destroy();
+      }else{
+        shot.obj.x+=dx/distance*step;
+        shot.obj.y+=dy/distance*step;
+        if(shot.obj.y<90)shot.obj.destroy();
+      }
+    }
+    this.defenseShots=this.defenseShots.filter(s=>s.obj.active);
   }
   private spawnGroup(){
     const cfg=LEVELS[this.level-1];
@@ -665,7 +809,11 @@ class Game extends Phaser.Scene{
       this.noise(.045,.07,this.player.x,this.player.y-40);
       // Prick near the actual endodontic file tip (PLAYER_Y - 49), not its handle.
       // A forgiving contact radius makes the short-range tool viable.
-      for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,this.player.y-40)<43)this.hit(e,12);
+      const tipY=this.player.y-40;
+      if(this.toothInvader&&Phaser.Math.Distance.Between(
+        this.toothInvader.node.x,this.toothInvader.node.y,this.player.x,tipY)<42)
+        this.shootFriendlyTooth();
+      for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,tipY)<43)this.hit(e,12);
       return;
     }
     const interval=this.weapon===1?190:530;
@@ -815,6 +963,8 @@ class Game extends Phaser.Scene{
     const movingWithKeys=Boolean(key&&(key.left.isDown||key.right.isDown));
     if(holdingPointer||movingWithKeys)this.shoot(this.clock);
     this.steerEnemies(dt);
+    this.updateToothInvader(dt);
+    this.updateToothDefense(dt);
     // One subtle moving source at a time; music always remains dominant.
     if(!this.muted&&this.timeInLevel-this.lastSpatialMovement>(this.level===5?2.8:4.7)){
       const boss=this.enemies.find(e=>e.alive&&e.boss);
@@ -843,6 +993,12 @@ class Game extends Phaser.Scene{
     for(const s of this.shots){
       s.obj.y+=s.vy*dt;s.obj.x+=s.vx*dt;
       if(s.obj.y<112||s.obj.x<-8||s.obj.x>W+8){s.obj.destroy();continue;}
+      // Intercept the special, non-hostile visitor before normal collisions.
+      const visitor=this.toothInvader;
+      if(visitor&&Phaser.Math.Distance.Between(s.obj.x,s.obj.y,
+          visitor.node.x,visitor.node.y)<23){
+        this.shootFriendlyTooth();s.obj.destroy();continue;
+      }
       for(const e of this.enemies){if(!e.alive)continue;
         if(Phaser.Math.Distance.Between(s.obj.x,s.obj.y,e.node.x,e.node.y)<(e.boss?54:19)){
           this.hit(e,s.damage);s.obj.destroy();break;
