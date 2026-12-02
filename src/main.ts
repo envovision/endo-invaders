@@ -12,8 +12,8 @@ const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff,0x82c7fc,0xfb88ad,0xb7e66c];
 const LEVELS=[
  {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:18,spawn:1.45,speed:25,integrity:100},
  {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:28,spawn:.96,speed:35,integrity:100},
- {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:34,spawn:.79,speed:39,integrity:100},
- {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:39,spawn:.70,speed:46,integrity:100},
+ {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:27,spawn:.92,speed:39,integrity:100},
+ {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:30,spawn:.85,speed:46,integrity:100},
  {name:'THE OUTBREAK',tag:'A massive invader takes command.',quota:1,spawn:1.0,speed:31,integrity:100}
 ] as const;
 const SAVE='endo-invaders-progress-v1';
@@ -43,7 +43,7 @@ class Game extends Phaser.Scene{
   private hitsInRow=0;private lastKillTime=0;private aggression=0;private groupSerial=0;private lastVolley=0;
   private bossDeathPending=false;
   private bossDefeated=false;private escortKills=0;private escortSpawned=0;
-  private readonly escortTarget=10;
+  private readonly escortTarget=7;
   // Auto-fire is active while the player is actually steering, not when left unattended.
   private activeControlPointerId:number|null=null;
   private audioEngine?:GameAudioEngine;private muted=false;
@@ -838,7 +838,8 @@ class Game extends Phaser.Scene{
     const limit=cfg.quota+this.missed;
     if(this.spawned>=limit)return;
     const free=limit-this.spawned;
-    const count=Math.min(free,this.level===1?5:this.level===2?3:this.level>=4?5:4);
+    // Smaller waves give each intelligent invader room to be noticed.
+    const count=Math.min(free,this.level===1?5:this.level===2?3:this.level===3?2:3);
     const group=this.groupSerial++,center=Phaser.Math.Between(95,W-95);
     for(let i=0;i<count;i++){
       const column=i-(count-1)/2;
@@ -1150,18 +1151,23 @@ class Game extends Phaser.Scene{
       // Eight escorts must actually be neutralized, even after the boss dies.
       // Missed escorts are replaced, but each breach costs defense integrity.
       if(this.spawned===1&&this.escortKills<this.escortTarget&&
-         this.timeInLevel-this.lastVolley>7){
+         this.timeInLevel-this.lastVolley>10){
         const escorts=this.enemies.filter(e=>e.alive&&!e.boss).length;
-        if(escorts<4){
+        if(escorts<2){
           const gid=this.groupSerial++;
-          const count=Math.min(2,4-escorts);
+          const count=Math.min(1,2-escorts);
           for(let i=0;i<count;i++)
-            this.spawnEnemy(109+i*165,168,i===1?3:4,false,true,gid);
+            this.spawnEnemy(Phaser.Math.Between(105,W-105),168,Math.random()<.5?3:4,false,true,gid);
           this.escortSpawned+=count;
         }
         this.lastVolley=this.timeInLevel;
       }
-    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.spawned===0?.65:cfg.spawn*3.5)){
+    }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&
+      // Cap live population, not just total spawns: the slower intelligent
+      // invaders otherwise accumulate and make levels 3-4 feel hectic.
+      (this.level<3||this.enemies.filter(e=>e.alive&&!e.boss).length<
+        (this.level===3?5:6))&&
+      this.timeInLevel-this.lastSpawn>(this.spawned===0?.65:cfg.spawn*(this.level>=3?4.1:3.5))){
       this.spawnGroup();
     }
     // Shooting is allowed ONLY while the weapon is actively controlled:
