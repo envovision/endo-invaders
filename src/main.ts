@@ -262,11 +262,9 @@ class Game extends Phaser.Scene{
     this.started=false;this.ended=false;this.soundtrack.setCue('menu');this.clearOverlay();
     const bg=this.add.rectangle(W/2,H/2,W,H,0x07121d,1);
     const sky=this.background.createScreenSky();
-    const softGlow=this.add.circle(W/2,360,155,0x267d86,.065);
-    const ring1=this.add.circle(W/2,367,125,0x206c82,.025).setStrokeStyle(1,0x61d0cb,.18);
-    const ring2=this.add.circle(W/2,367,178,0x206c82,.016).setStrokeStyle(1,0x61d0cb,.10);
-    // Use the same four-star dome as gameplay, behind all intro text.
-    this.overlay.add([bg,sky,softGlow,ring1,ring2]);
+    // Minimal, dark intro: no rings or cosmic bands behind the title.
+    // The four shared abstract stars provide spatial depth.
+    this.overlay.add([bg,sky]);
 
     // Three species move along distinct short patrol routes, like their in-game
     // counterparts. Their lanes avoid the headline, slogan and main button.
