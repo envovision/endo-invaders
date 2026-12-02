@@ -128,10 +128,12 @@ export class GameAudioEngine{
   private ambientBus:GainNode;
   private master:GainNode;
   private sampleBus:GainNode;
-  private currentSample?:{source:AudioBufferSourceNode;gain:GainNode};
-  private sampleActive=false;
-  // A low-volume loop sits UNDER the original score, never replacing it.
+  private stems=new Map<'soundscape'|'shiny'|'bass',{buffer:AudioBuffer;source:AudioBufferSourceNode;gain:GainNode;filter:BiquadFilterNode}>();
+  private adaptiveEnabled=true;
   private padLevel=.27;
+  private bassLevel=.17;
+  private defense=100;
+  private musicActive=false;
   private musicLevel=.80;
   private effectsLevel=.88;
   private ambientLevel=.20;
@@ -172,7 +174,8 @@ export class GameAudioEngine{
     this.effectsBus.gain.setTargetAtTime(paused?0:this.effectsLevel,t,.08);
     this.ambientBus.gain.setTargetAtTime(paused?0:this.ambientLevel,t,.08);
     this.musicBus.gain.setTargetAtTime(this.musicLevel*(paused?.32:1),t,.13);
-    this.sampleBus.gain.setTargetAtTime(this.sampleActive?this.musicLevel*this.padLevel*(paused?.32:1):0,t,.13);
+    this.sampleBus.gain.setTargetAtTime(1,t,.13);
+    this.updateStemLevels();
   }
   setSoundLabVolumes(levels:{music:number;effects:number;ambient:number}){
     this.musicLevel=Math.max(0,Math.min(1,levels.music));
@@ -182,29 +185,84 @@ export class GameAudioEngine{
   }
   setPadLevel(level:number){
     this.padLevel=Math.max(0,Math.min(.6,level));
-    this.setPaused(this.paused);
+    this.updateStemLevels();
   }
-  playSoundLab(buffer?:AudioBuffer){
-    const c=this.ctx,now=c.currentTime;
-    this.sampleActive=Boolean(buffer);
-    const previous=this.currentSample;
-    this.currentSample=undefined;
-    if(previous){
-      previous.gain.gain.cancelScheduledValues(now);
-      previous.gain.gain.setTargetAtTime(0,now,.17);
-      try{previous.source.stop(now+1.25)}catch{}
+  setBassLevel(level:number){
+    this.bassLevel=Math.max(0,Math.min(.6,level));
+    this.updateStemLevels();
+  }
+  setAdaptiveEnabled(enabled:boolean){
+    this.adaptiveEnabled=enabled;
+    this.updateStemLevels();
+  }
+  setDefenseMix(integrity:number,active:boolean){
+    const normalized=Math.max(0,Math.min(100,integrity));
+    if(this.defense===normalized&&this.musicActive===active)return;
+    this.defense=normalized;this.musicActive=active;
+    this.updateStemLevels();
+  }
+  private loopable(buffer:AudioBuffer):{audio:AudioBuffer;offset:number}{
+    // The source WAVs have tails that fade to silence. Create a seamless
+    // wrap crossfade locally; retain the raw user file in browser storage.
+    const c=this.ctx;
+    const length=buffer.length,rate=buffer.sampleRate;
+    const fade=Math.min(Math.floor(rate*.55),Math.floor(length*.06));
+    if(fade<16)return {audio:buffer,offset:0};
+    const output=c.createBuffer(buffer.numberOfChannels,length,rate);
+    for(let channel=0;channel<buffer.numberOfChannels;channel++){
+      const src=buffer.getChannelData(channel),dst=output.getChannelData(channel);
+      dst.set(src);
+      for(let i=0;i<fade;i++){
+        const w=(i+1)/fade;
+        dst[length-fade+i]=src[length-fade+i]*(1-w)+src[i]*w;
+      }
     }
-    if(buffer){
-      const source=c.createBufferSource(),gain=c.createGain();
-      source.buffer=buffer;source.loop=true;
-      gain.gain.value=0;source.connect(gain);gain.connect(this.sampleBus);
-      source.onended=()=>{source.disconnect();gain.disconnect()};
-      source.start(now+.02);
-      gain.gain.setTargetAtTime(1,now+.03,.28);
-      this.currentSample={source,gain};
+    return {audio:output,offset:fade/rate};
+  }
+  setAdaptiveSamples(buffers:{soundscape?:AudioBuffer;shiny?:AudioBuffer;bass?:AudioBuffer}){
+    const keys=['soundscape','shiny','bass'] as const;
+    for(const key of keys){
+      const buffer=buffers[key],existing=this.stems.get(key);
+      if(existing?.buffer===buffer)continue;
+      if(existing){
+        existing.gain.gain.setTargetAtTime(0,this.ctx.currentTime,.12);
+        try{existing.source.stop(this.ctx.currentTime+.65)}catch{}
+        this.stems.delete(key);
+      }
+      if(!buffer)continue;
+      const {audio,offset}=this.loopable(buffer);
+      const source=this.ctx.createBufferSource(),gain=this.ctx.createGain();
+      const filter=this.ctx.createBiquadFilter();
+      source.buffer=audio;source.loop=true;source.loopStart=offset;source.loopEnd=audio.duration;
+      filter.type='lowpass';filter.frequency.value=key==='bass'?350:12000;
+      gain.gain.value=0;
+      source.connect(filter);filter.connect(gain);gain.connect(this.sampleBus);
+      source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect()};
+      source.start(this.ctx.currentTime+.02,offset);
+      this.stems.set(key,{buffer,source,gain,filter});
     }
-    this.musicBus.gain.setTargetAtTime(this.musicLevel*(this.paused?.32:1),now,.28);
-    this.sampleBus.gain.setTargetAtTime(buffer?this.musicLevel*this.padLevel*(this.paused?.32:1):0,now,.45);
+    this.updateStemLevels();
+  }
+  private updateStemLevels(){
+    if(!this.stems.size)return;
+    const now=this.ctx.currentTime;
+    // 100-75% defense: Shiny C minor + suspense bass C minor.
+    // 40%-0% defense: Soundscape B minor dominant, with little Shiny
+    // to avoid simultaneous clashing tonal centers.
+    let green=Math.max(0,Math.min(1,(this.defense-38)/36));
+    green=green*green*(3-2*green);
+    const red=1-green,quiet=this.paused?.32:1;
+    const masterScale=this.adaptiveEnabled?this.musicLevel*(this.padLevel/.27)*quiet:0;
+    const gains={
+      shiny:masterScale*(.36*green+.035*red),
+      soundscape:masterScale*(.022*green+.33*red),
+      bass:masterScale*(this.bassLevel/.17)*(.15*green+.18*red)
+    };
+    for(const [key,stem] of this.stems){
+      stem.gain.gain.setTargetAtTime(Math.max(0,gains[key]),now,.72);
+      if(key==='soundscape')
+        stem.filter.frequency.setTargetAtTime(900+red*4400,now,1.0);
+    }
   }
   private spatial(x:number,y:number,ambient=false){
     const c=this.ctx, p=c.createPanner();
