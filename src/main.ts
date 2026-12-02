@@ -235,6 +235,11 @@ class Game extends Phaser.Scene{
     // Keep the entire soundscape aligned with the real defense meter.
     // On the intro and level-select screens use the spacious green mix.
     this.audioEngine?.setDefenseMix(this.integrity,active);
+    // In retro mode, fade the original score out as the red-zone Pad rises.
+    const normalized=active?this.integrity:100;
+    let green=Math.max(0,Math.min(1,(normalized-38)/36));
+    green=green*green*(3-2*green);
+    this.soundtrack.setMixLevel(this.retroSoundOn?green:0);
     this.soundtrack.tick(active?Math.max(0,Math.min(1,(85-this.integrity)/65)):0);
   }
   private clearOverlay(){
