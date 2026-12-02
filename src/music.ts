@@ -196,7 +196,7 @@ export class GameAudioEngine{
     this.updateStemLevels();
   }
   setDefenseMix(integrity:number,active:boolean){
-    const normalized=Math.max(0,Math.min(100,integrity));
+    const normalized=active?Math.max(0,Math.min(100,integrity)):100;
     if(this.defense===normalized&&this.musicActive===active)return;
     this.defense=normalized;this.musicActive=active;
     this.updateStemLevels();
