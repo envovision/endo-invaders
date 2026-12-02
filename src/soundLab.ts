@@ -1,10 +1,9 @@
 import type {GameAudioEngine} from './music';
 
-type Stem='soundscape'|'shiny'|'bass';
+type Stem='soundscape'|'shiny';
 const TRACKS:{id:Stem;label:string;hint:string}[]=[
   {id:'soundscape',label:'Soundscape Pad',hint:'17.8s · B minor · red defense'},
-  {id:'shiny',label:'Shiny Ambience',hint:'43.8s · C minor · green defense'},
-  {id:'bass',label:'Suspense Bass Drone',hint:'9.6s · C minor · green + red'}
+  {id:'shiny',label:'Shiny Ambience',hint:'43.8s · C minor · green defense'}
 ];
 const DB='endo-invaders-local-soundlab-v1';
 const STORE='samples';
@@ -46,7 +45,6 @@ export class SoundLab{
   private fxSlider!:HTMLInputElement;
   private ambientSlider!:HTMLInputElement;
   private padSlider!:HTMLInputElement;
-  private bassSlider!:HTMLInputElement;
   private readyLabels=new Map<Stem,HTMLElement>();
   constructor(private unlockAudio:()=>void,private showPanel=false){
     try{this.adaptiveEnabled=localStorage.getItem('endo-soundlab-adaptive-v1')!=='off'}catch{}
@@ -66,7 +64,7 @@ export class SoundLab{
       }catch{this.setStatus('Private storage unavailable; reimport WAV files on this device.')}
     }
     const names=TRACKS.filter(t=>this.loaded.has(t.id)).map(t=>t.label);
-    if(names.length)this.setStatus('Local samples ready: '+names.join(', ')+'.');
+    this.setStatus(names.length===2?'Both WAV files READY. Shiny plays when green; Soundscape when red.':names.length===1?'READY: '+names[0]+'. Load the other WAV too.':'Neither WAV loaded. Add Shiny Ambience and Soundscape Pad here.');
   }
   private setStatus(message:string){this.status.textContent=message;}
   private async decode(id:Stem,blob:Blob){
@@ -87,8 +85,7 @@ export class SoundLab{
     if(!this.engine)return;
     this.engine.setAdaptiveSamples({
       soundscape:this.loaded.get('soundscape'),
-      shiny:this.loaded.get('shiny'),
-      bass:this.loaded.get('bass')
+      shiny:this.loaded.get('shiny')
     });
     this.engine.setAdaptiveEnabled(this.adaptiveEnabled);
   }
@@ -100,7 +97,6 @@ export class SoundLab{
       ambient:Number(this.ambientSlider.value)/100
     });
     this.engine.setPadLevel(Number(this.padSlider.value)/100);
-    this.engine.setBassLevel(Number(this.bassSlider.value)/100);
     this.engine.setAdaptiveEnabled(this.adaptiveEnabled);
   }
   private render(){
@@ -111,14 +107,14 @@ export class SoundLab{
       'background:rgba(5,22,34,.97);border:1px solid #75d7c0;border-radius:12px;'+
       'box-shadow:0 6px 25px #000b;touch-action:manipulation;';
     const summary=document.createElement('summary');
-    summary.textContent='♫  SOUND LAB · ADAPTIVE 3-LAYER MIX';
+    summary.textContent='♫  SOUND LAB · SHINY + SOUNDSCAPE';
     summary.style.cssText='padding:10px 14px;cursor:pointer;font-weight:700;letter-spacing:.03em;'+
       'color:#a7ffdf;touch-action:manipulation;';
     outer.append(summary);
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='GREEN: Shiny Ambience + suspense bass. RED: Soundscape Pad takes over. No repeating original melody. Smooth crossfades; files stay on your device.';
+    info.textContent='GREEN: Shiny Ambience. RED: Soundscape Pad. No bass, synthetic hum or repeating tune. Load each WAV here once on this device. Both samples stay in your browser.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
@@ -127,7 +123,7 @@ export class SoundLab{
     const selector=document.createElement('select');
     selector.style.cssText='width:100%;padding:9px;color:#edfff8;background:#163343;'+
       'border:1px solid #648f9f;border-radius:6px;touch-action:manipulation;';
-    selector.add(new Option('Shiny + Soundscape + Bass Drone','adaptive'));
+    selector.add(new Option('Shiny + Soundscape Pad','adaptive'));
     selector.add(new Option('Soundscape off (effects only)','original'));
     selector.value=this.adaptiveEnabled?'adaptive':'original';
     selector.addEventListener('change',()=>{
@@ -185,13 +181,12 @@ export class SoundLab{
     this.fxSlider=mkSlider('Effects',88);
     this.ambientSlider=mkSlider('Ambient',20);
     this.padSlider=mkSlider('Pads',27);
-    this.bassSlider=mkSlider('Bass',17);
     const note=document.createElement('small');
     note.textContent='Import each WAV once per device and browser. Not uploaded to the game server. Use headphones and tap the game to unlock sound.';
     note.style.cssText='color:#91b5bd;line-height:1.35;';
     body.append(note);
     this.status=document.createElement('div');
-    this.status.textContent='Load Soundscape, Shiny and Bass WAV files to activate all three layers.';
+    this.status.textContent='Load Shiny Ambience and Soundscape Pad to hear the real soundtracks. If a WAV is missing, there is no substitute hum.';
     this.status.style.cssText='min-height:34px;color:#b5ffe3;font-size:12px;';
     body.append(this.status);
     outer.append(body);
