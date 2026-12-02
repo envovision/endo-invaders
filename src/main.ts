@@ -38,7 +38,7 @@ class Game extends Phaser.Scene{
   private bossDefeated=false;private escortKills=0;private escortSpawned=0;
   private readonly escortTarget=10;
   // Auto-fire is active while the player is actually steering, not when left unattended.
-  private lastPlayerActivity=-10000;
+  private activeControlPointerId:number|null=null;
   private audioEngine?:GameAudioEngine;private muted=false;private soundtrack=new MusicDirector();
   private soundLab?:SoundLab;
   private lastSpatialMovement=0;
@@ -83,8 +83,27 @@ class Game extends Phaser.Scene{
     });
     this.weaponLabel=this.text(W/2,680,'AIR · TWIN SPRAY',14,'#b7ffe9').setOrigin(.5).setDepth(4);
     this.text(W/2,769,'DRAG TO MOVE · SELECT A WEAPON',12,'#afc6db').setOrigin(.5);
-    this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{if(this.started&&!this.ended&&!this.isPaused&&p.isDown&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
-    this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{this.initAudio();if(this.started&&!this.ended&&!this.isPaused&&p.y<683){this.targetX=Phaser.Math.Clamp(p.x,20,W-20);this.lastPlayerActivity=this.clock;}});
+    this.input.on('pointermove',(p:Phaser.Input.Pointer)=>{
+      if(this.started&&!this.ended&&!this.isPaused&&p.isDown&&
+         this.activeControlPointerId===p.id){
+        this.targetX=Phaser.Math.Clamp(p.x,20,W-20);
+      }
+    });
+    this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{
+      this.initAudio();
+      // Only a held pointer in the actual game field controls and fires.
+      // Weapon/menu/header taps do not arm autofire.
+      if(this.started&&!this.ended&&!this.isPaused&&p.y>157&&p.y<675){
+        this.activeControlPointerId=p.id;
+        this.targetX=Phaser.Math.Clamp(p.x,20,W-20);
+      }
+    });
+    const release=(p:Phaser.Input.Pointer)=>{
+      if(this.activeControlPointerId===p.id)this.activeControlPointerId=null;
+    };
+    this.input.on('pointerup',release);
+    this.input.on('pointerupoutside',release);
+    this.input.on('gameout',()=>{this.activeControlPointerId=null;});
     if(this.input.keyboard)this.keyboard=this.input.keyboard.addKeys({left:'A',right:'D',one:'ONE',two:'TWO',three:'THREE'}) as typeof this.keyboard;
     this.overlay=this.add.container(0,0).setDepth(100);
     this.glass=new GlassSlime(this,W,H);
@@ -129,6 +148,7 @@ class Game extends Phaser.Scene{
       }
       this.cameras.main.shake(420,.015);
       this.audioEngine?.implosion(x,552,true);
+      this.audioEngine?.toothExplosion(x,552,true);
       return;
     }
     let target:typeof this.teeth[number]|undefined;
@@ -140,6 +160,8 @@ class Game extends Phaser.Scene{
     }
     if(!target)return;
     target.intact=false;
+    this.audioEngine?.toothExplosion(target.x,550,false);
+    this.cameras.main.shake(120,.009);
     const art=target.art;
     this.tweens.add({targets:art,alpha:0,y:art.y+13,angle:Phaser.Math.Between(-15,15),
       duration:450,ease:'Sine.easeIn',onComplete:()=>art.setVisible(false)});
@@ -179,7 +201,7 @@ class Game extends Phaser.Scene{
     if(!this.muted)this.audioEngine?.noise(dur,volume,x,y);
   }
   private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.audioEngine?.setMuted(false);this.soundtrack.preview();}
-  private musicTick(){this.soundtrack.tick(this.integrity<45?1:0);}
+  private musicTick(){this.soundtrack.tick(this.started&&!this.ended?Math.max(0,Math.min(1,(85-this.integrity)/65)):0);}
   private clearOverlay(){
     if(this.outbreakReturn){this.outbreakReturn.remove(false);this.outbreakReturn=undefined;}
     for(const obj of this.overlay.list)this.tweens.killTweensOf(obj);
@@ -397,6 +419,7 @@ class Game extends Phaser.Scene{
   private setPaused(paused:boolean){
     if(!this.started||this.ended||this.isPaused===paused)return;
     this.isPaused=paused;
+    this.activeControlPointerId=null;
     this.audioEngine?.setPaused(paused);
     if(paused){
       this.time.timeScale=0;
@@ -427,7 +450,7 @@ class Game extends Phaser.Scene{
       this.pausePanel?.destroy(true);
       this.pausePanel=undefined;
       // Do not immediately autofire upon returning from a long pause.
-      this.lastPlayerActivity=-10000;
+      this.activeControlPointerId=null;
       this.soundtrack.setCue(this.level===5||this.integrity<44?'danger':'play');
     }
   }
@@ -438,14 +461,13 @@ class Game extends Phaser.Scene{
   private startLevel(n:number){
     if(this.isPaused)this.setPaused(false);
     this.clearWorld();this.level=n;this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
-    this.timeInLevel=0;this.clock=0;this.lastSpatialMovement=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.lastPlayerActivity=-10000;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
+    this.timeInLevel=0;this.clock=0;this.lastSpatialMovement=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.activeControlPointerId=null;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText(n===5?'BOSS + '+this.escortTarget+' INVADERS':'0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
-    this.switchWeapon(1);this.lastPlayerActivity=-10000;this.tone(730,.25,.085);this.soundtrack.setCue('intro');
+    this.switchWeapon(1);this.tone(730,.25,.085);this.soundtrack.setCue('intro');
   }
   private switchWeapon(n:number){
-    if(this.started&&!this.ended)this.lastPlayerActivity=this.clock;
     this.weapon=n;this.drawWeapon();
     this.weaponLabel.setText(['ENDO FILE · DIRECT HIT','AIR · TWIN SPRAY','CARPULE · DOUBLE SHOT'][n]);
     this.buttons.forEach((b,i)=>b.setStrokeStyle(i===n?3:2,i===n?0x9bffe6:0x527a95));
@@ -638,7 +660,7 @@ class Game extends Phaser.Scene{
       if(time-this.lastShot<200)return;this.lastShot=time;this.player.setScale(1,1.14);
       this.time.delayedCall(70,()=>{if(this.player.active)this.player.setScale(1)});
       this.tone(520,.095,.15,'triangle',this.player.x,this.player.y);
-    this.noise(.045,.07,this.player.x,this.player.y-40);
+      this.noise(.045,.07,this.player.x,this.player.y-40);
       for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,this.player.y)<72)this.hit(e,12);
       return;
     }
@@ -752,7 +774,7 @@ class Game extends Phaser.Scene{
       return;
     }
     const key=this.keyboard;
-    if(key){if(key.left.isDown||key.right.isDown)this.lastPlayerActivity=this.clock;
+    if(key){
       if(key.left.isDown)this.targetX-=280*dt;if(key.right.isDown)this.targetX+=280*dt;
       if(Phaser.Input.Keyboard.JustDown(key.one))this.switchWeapon(0);
       if(Phaser.Input.Keyboard.JustDown(key.two))this.switchWeapon(1);
@@ -782,8 +804,12 @@ class Game extends Phaser.Scene{
     }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&this.timeInLevel-this.lastSpawn>(this.spawned===0?.65:cfg.spawn*3.5)){
       this.spawnGroup();
     }
-    // No unattended victory: autofire pauses after several seconds without input.
-    if(this.clock-this.lastPlayerActivity<3700)this.shoot(this.clock);
+    // Shooting is allowed ONLY while the weapon is actively controlled:
+    // finger/mouse held in the field, or arrow / A-D key held.
+    const holdingPointer=this.activeControlPointerId!==null&&
+      this.input.manager.pointers.some(p=>p.id===this.activeControlPointerId&&p.isDown);
+    const movingWithKeys=Boolean(key&&(key.left.isDown||key.right.isDown));
+    if(holdingPointer||movingWithKeys)this.shoot(this.clock);
     this.steerEnemies(dt);
     // One subtle moving source at a time; music always remains dominant.
     if(!this.muted&&this.timeInLevel-this.lastSpatialMovement>(this.level===5?2.8:4.7)){
@@ -837,4 +863,8 @@ class Game extends Phaser.Scene{
     if(this.level>=3&&this.timeInLevel-this.lastBeat>1.3){this.lastBeat=this.timeInLevel;this.tone(120+(this.level*20),.07,.025,'sine');}
   }
 }
-new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#07101f',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,width:W,height:H},scene:[Game],render:{antialias:true,pixelArt:false},input:{activePointers:3}});
+new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#07101f',
+  // Retain the mobile-friendly logical layout, but supersample the canvas
+  // on desktop/high-DPI displays for cleaner curves, text and invaders.
+  resolution:Math.min(2.5,Math.max(window.devicePixelRatio||1,window.innerWidth>850?2:1)),
+  scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,width:W,height:H},scene:[Game],render:{antialias:true,pixelArt:false},input:{activePointers:3}});
