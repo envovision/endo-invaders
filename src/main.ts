@@ -864,7 +864,10 @@ class Game extends Phaser.Scene{
   }
 }
 new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#07101f',
-  // Retain the mobile-friendly logical layout, but supersample the canvas
-  // on desktop/high-DPI displays for cleaner curves, text and invaders.
-  resolution:Math.min(2.5,Math.max(window.devicePixelRatio||1,window.innerWidth>850?2:1)),
-  scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,width:W,height:H},scene:[Game],render:{antialias:true,pixelArt:false},input:{activePointers:3}});
+  // Phaser 3.90 does not support a renderer resolution multiplier. On
+  // desktop the parent is capped at native canvas size to avoid blurry
+  // upscaling; mobile keeps its responsive full-height canvas.
+  scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,
+    expandParent:false,width:W,height:H},
+  scene:[Game],render:{antialias:true,antialiasGL:true,pixelArt:false},
+  input:{activePointers:3}});
