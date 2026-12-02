@@ -144,6 +144,8 @@ export class GameAudioEngine{
   private effectsLevel=1.15;
   private ambientLevel=.20;
   private compressor:DynamicsCompressorNode;
+  private atmosphereAnalyser:AnalyserNode;
+  private atmosphereWave:Float32Array<ArrayBuffer>;
   private noiseBuffer:AudioBuffer;
   private paused=false;
   constructor(){
@@ -155,7 +157,14 @@ export class GameAudioEngine{
     limiter.threshold.value=-13;limiter.knee.value=9;limiter.ratio.value=5;
     limiter.attack.value=.008;limiter.release.value=.24;
     music.connect(master);fx.connect(master);ambient.connect(master);samples.connect(master);
-    master.connect(limiter);limiter.connect(c.destination);
+    master.connect(limiter);
+    // Read-only analyser taps the final mix. It never feeds back into the
+    // audio graph; visual reactions remain deliberately slow and subtle.
+    const analyser=c.createAnalyser();
+    analyser.fftSize=256;analyser.smoothingTimeConstant=.88;
+    limiter.connect(analyser);analyser.connect(c.destination);
+    this.atmosphereAnalyser=analyser;
+    this.atmosphereWave=new Float32Array(analyser.fftSize);
     this.musicBus=music;this.effectsBus=fx;this.ambientBus=ambient;this.sampleBus=samples;
     this.master=master;this.compressor=limiter;
     const buffer=c.createBuffer(1,Math.floor(c.sampleRate*.55),c.sampleRate);
@@ -169,6 +178,13 @@ export class GameAudioEngine{
       listener.forwardX.value=0;listener.forwardY.value=0;listener.forwardZ.value=-1;
       listener.upX.value=0;listener.upY.value=1;listener.upZ.value=0;
     }
+  }
+  getAtmosphereEnergy(){
+    if(this.ctx.state!=='running')return 0;
+    this.atmosphereAnalyser.getFloatTimeDomainData(this.atmosphereWave);
+    let sum=0;
+    for(const v of this.atmosphereWave)sum+=v*v;
+    return Math.min(1,Math.sqrt(sum/this.atmosphereWave.length)*3.1);
   }
   unlock(){if(this.ctx.state==='suspended')void this.ctx.resume();}
   setMuted(muted:boolean){
