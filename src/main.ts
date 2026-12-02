@@ -662,8 +662,9 @@ class Game extends Phaser.Scene{
     const t=this.toothInvader;
     if(t){
       t.age+=dt;
-      // Broad, varied patrol; slow descent gives a meaningful no-shoot choice.
-      const speed=(this.level===5?16:13.3);
+      // Faster descent: the friendly tooth can trigger its defense before
+      // the level ends, while still leaving enough time to avoid shooting it.
+      const speed=(this.level===5?32:27);
       t.node.y+=dt*speed;
       t.node.x=Phaser.Math.Clamp(
         W/2+Math.sin(t.age*.81+t.seed)*133+Math.sin(t.age*1.76+t.seed*.7)*37,
