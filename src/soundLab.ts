@@ -178,7 +178,8 @@ export class SoundLab{
       return slider;
     };
     this.musicSlider=mkSlider('Mix',75);
-    this.fxSlider=mkSlider('Effects',88);
+    this.fxSlider=mkSlider('Effects',115);
+    this.fxSlider.max='130';
     this.ambientSlider=mkSlider('Ambient',20);
     this.padSlider=mkSlider('Pads',27);
     const note=document.createElement('small');
