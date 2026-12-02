@@ -128,7 +128,7 @@ export class GameAudioEngine{
   private ambientBus:GainNode;
   private master:GainNode;
   private sampleBus:GainNode;
-  private stems=new Map<'soundscape'|'shiny',{buffer:AudioBuffer;source:AudioBufferSourceNode;gain:GainNode;filter:BiquadFilterNode}>();
+  private stems=new Map<'soundscape'|'shiny',{buffer:AudioBuffer;source:AudioBufferSourceNode;gain:GainNode;filter:BiquadFilterNode;pan:StereoPannerNode;mod:OscillatorNode}>();
   private adaptiveEnabled=true;
   private padLevel=.27;
   private defense=100;
@@ -228,13 +228,35 @@ export class GameAudioEngine{
       const {audio,offset}=this.loopable(buffer);
       const source=this.ctx.createBufferSource(),gain=this.ctx.createGain();
       const filter=this.ctx.createBiquadFilter();
+      const splitter=this.ctx.createChannelSplitter(2);
+      const merger=this.ctx.createChannelMerger(2);
+      // Stereo width 135%: L' = 1.175L - 0.175R, R' = 1.175R - 0.175L.
+      // Keep game effects on their own positional HRTF bus.
+      const directL=this.ctx.createGain(),directR=this.ctx.createGain();
+      const crossL=this.ctx.createGain(),crossR=this.ctx.createGain();
+      directL.gain.value=1.175;directR.gain.value=1.175;
+      crossL.gain.value=-.175;crossR.gain.value=-.175;
+      const pan=this.ctx.createStereoPanner();
+      const mod=this.ctx.createOscillator(),depth=this.ctx.createGain();
+      mod.type='sine';mod.frequency.value=key==='shiny'?.029:.021;
+      depth.gain.value=key==='shiny'?.20:-.16;
+      mod.connect(depth);depth.connect(pan.pan);mod.start();
       source.buffer=audio;source.loop=true;source.loopStart=offset;source.loopEnd=audio.duration;
       filter.type='lowpass';filter.frequency.value=12000;
       gain.gain.value=0;
-      source.connect(filter);filter.connect(gain);gain.connect(this.sampleBus);
-      source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect()};
+      source.connect(filter);filter.connect(splitter);
+      splitter.connect(directL,0);splitter.connect(crossL,0);
+      splitter.connect(directR,1);splitter.connect(crossR,1);
+      directL.connect(merger,0,0);crossR.connect(merger,0,0);
+      directR.connect(merger,0,1);crossL.connect(merger,0,1);
+      merger.connect(pan);pan.connect(gain);gain.connect(this.sampleBus);
+      source.onended=()=>{
+        mod.stop();source.disconnect();filter.disconnect();splitter.disconnect();
+        directL.disconnect();directR.disconnect();crossL.disconnect();crossR.disconnect();
+        merger.disconnect();pan.disconnect();gain.disconnect();mod.disconnect();depth.disconnect();
+      };
       source.start(this.ctx.currentTime+.02,offset);
-      this.stems.set(key,{buffer,source,gain,filter});
+      this.stems.set(key,{buffer,source,gain,filter,pan,mod});
     }
     this.updateStemLevels();
   }
@@ -248,7 +270,7 @@ export class GameAudioEngine{
     const red=1-green,quiet=this.paused?.32:1;
     const mix=this.adaptiveEnabled?this.musicLevel*(this.padLevel/.27)*quiet:0;
     const gains={
-      shiny:mix*(.66*green+.035*red),
+      shiny:mix*(.46*green+.025*red),
       soundscape:mix*(.03*green+.58*red)
     };
     for(const [key,stem] of this.stems){
