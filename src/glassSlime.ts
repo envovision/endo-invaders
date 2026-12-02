@@ -51,6 +51,21 @@ export class GlassSlime{
     this.cooldown=boss?6.5:Phaser.Math.Between(10,17);
     return true;
   }
+  private quadratic(g:Phaser.GameObjects.Graphics,
+    x0:number,y0:number,x1:number,y1:number,x2:number,y2:number){
+    for(let i=1;i<=7;i++){
+      const t=i/7,u=1-t;
+      g.lineTo(u*u*x0+2*u*t*x1+t*t*x2,u*u*y0+2*u*t*y1+t*t*y2);
+    }
+  }
+  private cubic(g:Phaser.GameObjects.Graphics,
+    x0:number,y0:number,x1:number,y1:number,x2:number,y2:number,x3:number,y3:number){
+    for(let i=1;i<=10;i++){
+      const t=i/10,u=1-t;
+      g.lineTo(u*u*u*x0+3*u*u*t*x1+3*u*t*t*x2+t*t*t*x3,
+        u*u*u*y0+3*u*u*t*y1+3*u*t*t*y2+t*t*t*y3);
+    }
+  }
   private drawOrganic(g:Phaser.GameObjects.Graphics,cx:number,cy:number,
     radii:number[],rotate=0,flatten=1){
     const count=radii.length;
@@ -60,10 +75,13 @@ export class GlassSlime{
     });
     const first=points[0],last=points[count-1];
     g.beginPath();
-    g.moveTo((first.x+last.x)/2,(first.y+last.y)/2);
+    let fromX=(first.x+last.x)/2,fromY=(first.y+last.y)/2;
+    g.moveTo(fromX,fromY);
     for(let i=0;i<count;i++){
       const p=points[i],next=points[(i+1)%count];
-      g.quadraticCurveTo(p.x,p.y,(p.x+next.x)/2,(p.y+next.y)/2);
+      const toX=(p.x+next.x)/2,toY=(p.y+next.y)/2;
+      this.quadratic(g,fromX,fromY,p.x,p.y,toX,toY);
+      fromX=toX;fromY=toY;
     }
     g.closePath();g.fillPath();
   }
@@ -98,26 +116,31 @@ export class GlassSlime{
         const w=d.width,ex=px+d.lean*grow,ey=py+length;
         g.beginPath();
         g.moveTo(px-w*.72,py-5);
-        g.bezierCurveTo(px-w*1.35,py+length*.16,
+        this.cubic(g,px-w*.72,py-5,px-w*1.35,py+length*.16,
           ex-w*.24,py+length*.62,ex-w*.32,ey);
-        g.bezierCurveTo(ex-w*.95,ey+w*.65,ex-w*.55,ey+w*1.50,ex,ey+w*1.45*d.bulb);
-        g.bezierCurveTo(ex+w*.65,ey+w*1.45,ex+w*.88,ey+w*.6,ex+w*.32,ey);
-        g.bezierCurveTo(ex+w*.20,py+length*.50,px+w*.9,py+length*.15,px+w*.72,py-5);
+        this.cubic(g,ex-w*.32,ey,ex-w*.95,ey+w*.65,
+          ex-w*.55,ey+w*1.50,ex,ey+w*1.45*d.bulb);
+        this.cubic(g,ex,ey+w*1.45*d.bulb,ex+w*.65,ey+w*1.45,
+          ex+w*.88,ey+w*.6,ex+w*.32,ey);
+        this.cubic(g,ex+w*.32,ey,ex+w*.20,py+length*.50,
+          px+w*.9,py+length*.15,px+w*.72,py-5);
         g.closePath();g.fillPath();
       }
       // Wet glass highlights follow the organic surface rather than circles.
       g.lineStyle(1.7,0xffffff,alpha*.16);
       g.beginPath();
       g.moveTo(s.x-26*s.size,cy-7*s.size);
-      g.bezierCurveTo(s.x-22*s.size,cy-26*s.size,
-        s.x+3*s.size,cy-32*s.size,s.x+21*s.size,cy-15*s.size);
+      this.cubic(g,s.x-26*s.size,cy-7*s.size,
+        s.x-22*s.size,cy-26*s.size,s.x+3*s.size,cy-32*s.size,
+        s.x+21*s.size,cy-15*s.size);
       g.strokePath();
       for(let i=0;i<Math.min(5,s.lobes.length);i++){
         const b=s.lobes[i],bx=s.x+Math.cos(b.angle)*b.distance;
         const by=cy+Math.sin(b.angle)*b.distance;
         g.beginPath();
         g.moveTo(bx-b.radius*.58,by-b.radius*.15);
-        g.bezierCurveTo(bx-b.radius*.39,by-b.radius*.72,
+        this.cubic(g,bx-b.radius*.58,by-b.radius*.15,
+          bx-b.radius*.39,by-b.radius*.72,
           bx+b.radius*.12,by-b.radius*.78,bx+b.radius*.41,by-b.radius*.33);
         g.strokePath();
       }
