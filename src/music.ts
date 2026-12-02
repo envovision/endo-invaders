@@ -125,6 +125,8 @@ export class GameAudioEngine{
   private sampleBus:GainNode;
   private currentSample?:{source:AudioBufferSourceNode;gain:GainNode};
   private sampleActive=false;
+  // A low-volume loop sits UNDER the original score, never replacing it.
+  private padLevel=.27;
   private musicLevel=.80;
   private effectsLevel=.88;
   private ambientLevel=.20;
@@ -164,13 +166,17 @@ export class GameAudioEngine{
     const t=this.ctx.currentTime;
     this.effectsBus.gain.setTargetAtTime(paused?0:this.effectsLevel,t,.08);
     this.ambientBus.gain.setTargetAtTime(paused?0:this.ambientLevel,t,.08);
-    this.musicBus.gain.setTargetAtTime(this.sampleActive?0:this.musicLevel*(paused?.32:1),t,.13);
-    this.sampleBus.gain.setTargetAtTime(this.sampleActive?this.musicLevel*(paused?.32:1)*.86:0,t,.13);
+    this.musicBus.gain.setTargetAtTime(this.musicLevel*(paused?.32:1),t,.13);
+    this.sampleBus.gain.setTargetAtTime(this.sampleActive?this.musicLevel*this.padLevel*(paused?.32:1):0,t,.13);
   }
   setSoundLabVolumes(levels:{music:number;effects:number;ambient:number}){
     this.musicLevel=Math.max(0,Math.min(1,levels.music));
     this.effectsLevel=Math.max(0,Math.min(1,levels.effects));
     this.ambientLevel=Math.max(0,Math.min(1,levels.ambient));
+    this.setPaused(this.paused);
+  }
+  setPadLevel(level:number){
+    this.padLevel=Math.max(0,Math.min(.6,level));
     this.setPaused(this.paused);
   }
   playSoundLab(buffer?:AudioBuffer){
@@ -192,8 +198,8 @@ export class GameAudioEngine{
       gain.gain.setTargetAtTime(1,now+.03,.28);
       this.currentSample={source,gain};
     }
-    this.musicBus.gain.setTargetAtTime(buffer?0:this.musicLevel*(this.paused?.32:1),now,.28);
-    this.sampleBus.gain.setTargetAtTime(buffer?this.musicLevel*(this.paused?.32:1)*.86:0,now,.28);
+    this.musicBus.gain.setTargetAtTime(this.musicLevel*(this.paused?.32:1),now,.28);
+    this.sampleBus.gain.setTargetAtTime(buffer?this.musicLevel*this.padLevel*(this.paused?.32:1):0,now,.45);
   }
   private spatial(x:number,y:number,ambient=false){
     const c=this.ctx, p=c.createPanner();
