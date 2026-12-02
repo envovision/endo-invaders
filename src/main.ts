@@ -89,9 +89,12 @@ class Game extends Phaser.Scene{
     this.overlay=this.add.container(0,0).setDepth(100);
     this.glass=new GlassSlime(this,W,H);
     this.drawWeapon();
-    // An opt-in private listening test. No sample audio is deployed with the game.
-    if(new URLSearchParams(location.search).get('soundlab')==='1')
-      this.soundLab=new SoundLab(()=>this.initAudio());
+    // A saved, locally imported pad can play behind the original score on
+    // regular game pages too. The controls only appear on the Sound Lab URL.
+    this.soundLab=new SoundLab(
+      ()=>this.initAudio(),
+      new URLSearchParams(location.search).get('soundlab')==='1'
+    );
     this.introScreen();
   }
   private createTeeth(){
