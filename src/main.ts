@@ -261,21 +261,12 @@ class Game extends Phaser.Scene{
   private introScreen(){
     this.started=false;this.ended=false;this.soundtrack.setCue('menu');this.clearOverlay();
     const bg=this.add.rectangle(W/2,H/2,W,H,0x07121d,1);
-    const softGlow=this.add.circle(W/2,360,155,0x267d86,.10);
-    const ring1=this.add.circle(W/2,367,125,0x206c82,.035).setStrokeStyle(1,0x61d0cb,.24);
-    const ring2=this.add.circle(W/2,367,178,0x206c82,.025).setStrokeStyle(1,0x61d0cb,.13);
-    this.overlay.add([bg,softGlow,ring1,ring2]);
-
-    // Quiet cinematic movement; the copy, not a row of cartoon enemies, is the focus.
-    for(let i=0;i<17;i++){
-      const angle=Math.PI*2*i/17;
-      const radius=95+(i%5)*27;
-      const dot=this.add.circle(W/2+Math.cos(angle)*radius,370+Math.sin(angle)*radius*.95,
-        i%4===0?2.3:1.25,i%3===0?0xf9bd93:0x82e8d9,.25+i%3*.1);
-      this.overlay.add(dot);
-      this.tweens.add({targets:dot,alpha:{from:.15,to:.6},scale:{from:.75,to:1.4},
-        duration:1700+i*127,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
-    }
+    const sky=this.background.createScreenSky();
+    const softGlow=this.add.circle(W/2,360,155,0x267d86,.065);
+    const ring1=this.add.circle(W/2,367,125,0x206c82,.025).setStrokeStyle(1,0x61d0cb,.18);
+    const ring2=this.add.circle(W/2,367,178,0x206c82,.016).setStrokeStyle(1,0x61d0cb,.10);
+    // Use the same four-star dome as gameplay, behind all intro text.
+    this.overlay.add([bg,sky,softGlow,ring1,ring2]);
 
     // Three species move along distinct short patrol routes, like their in-game
     // counterparts. Their lanes avoid the headline, slogan and main button.
@@ -422,9 +413,10 @@ class Game extends Phaser.Scene{
     this.soundtrack.setCue(mode==='win'?'win':mode==='lose'?'lose':mode==='complete'?'complete':'menu');
     this.clearOverlay();
     const backdrop=this.add.rectangle(W/2,H/2,W,H,0x091725,1);
-    const accent=this.add.circle(340,105,125,0x1c8b96,.14);
-    const soft=this.add.circle(30,595,111,0x3e608d,.11);
-    this.overlay.add([backdrop,accent,soft]);
+    const sky=this.background.createScreenSky();
+    const accent=this.add.circle(340,105,125,0x1c8b96,.09);
+    const soft=this.add.circle(30,595,111,0x3e608d,.07);
+    this.overlay.add([backdrop,sky,accent,soft]);
     const isSelect=mode==='select';
     const title=mode==='win'?'LEVEL CLEARED':mode==='lose'?'OUTBREAK':mode==='complete'?'MISSION COMPLETE':'CHOOSE YOUR LEVEL';
     const heading=this.text(W/2,isSelect?95:92,title,isSelect?26:29,mode==='lose'?'#ffb6bc':'#a3ffe6').setOrigin(.5);
