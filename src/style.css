@@ -1,1 +1,7 @@
 *{box-sizing:border-box}html,body,#game{width:100%;height:100%;margin:0;overflow:hidden;background:#090e1b}body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}canvas{display:block;margin:auto;touch-action:none}
+/* On desktop do not stretch the 390 x 780 Phaser backing canvas past 1:1:
+   keeping native size avoids interpolation blur; the mobile FIT layout stays unchanged. */
+@media (min-width:800px){
+  body{display:flex;align-items:center;justify-content:center;}
+  #game{width:min(390px,100vw);height:min(780px,100vh);max-width:390px;max-height:780px;flex:none;}
+}
