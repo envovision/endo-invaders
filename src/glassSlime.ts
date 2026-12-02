@@ -1,11 +1,14 @@
 import Phaser from 'phaser';
 
-// A screen-space "glass" effect, separate from enemy hit particles.
-// Rare, translucent and slowly extending its own tendrils, rather than a
-// constant shower of opaque streaks across the playfield.
-type Blot={x:number;y:number;r:number;dx:number;dy:number};
-type Streak={x:number;y:number;len:number;speed:number;width:number;phase:number};
-type Splash={graphics:Phaser.GameObjects.Graphics;x:number;y:number;color:number;age:number;duration:number;size:number;blots:Blot[];drips:Streak[];boss:boolean};
+// A rare translucent smear on the screen glass. Irregular lobes, softened
+// tendrils and asymmetrical teardrops instead of circles and vertical bars.
+type Lobe={angle:number;distance:number;radius:number;stretch:number};
+type Drip={x:number;y:number;len:number;speed:number;width:number;phase:number;lean:number;bulb:number};
+type Splash={
+  graphics:Phaser.GameObjects.Graphics;x:number;y:number;color:number;
+  age:number;duration:number;size:number;lobes:Lobe[];drips:Drip[];
+  contour:number[];boss:boolean;seed:number
+};
 export class GlassSlime{
   private items:Splash[]=[];
   private cooldown=0;
@@ -16,30 +19,53 @@ export class GlassSlime{
     this.cooldown=0;
   }
   trigger(x:number,y:number,color:number,boss=false){
-    // Even in intense gameplay, reserve this treatment for notable moments.
     if(!boss&&(this.cooldown>0||this.items.length>=1))return false;
     if(boss)this.clear();
     const size=boss?1.35:1;
-    const blots:Blot[]=[];
-    const drips:Streak[]=[];
-    const count=boss?12:8;
+    const lobes:Lobe[]=[],drips:Drip[]=[];
+    const count=boss?11:8;
     for(let i=0;i<count;i++){
-      const angle=Math.PI*2*i/count+Math.random()*.32;
-      const distance=(26+Math.random()*40)*size;
-      blots.push({x:Math.cos(angle)*distance,y:Math.sin(angle)*distance,
-        r:(7+Math.random()*14)*size,dx:Math.cos(angle),dy:Math.sin(angle)});
+      const angle=Math.PI*2*(i+.22*Math.random())/count;
+      lobes.push({
+        angle,distance:(15+Math.random()*40)*size,
+        radius:(8+Math.random()*14)*size,stretch:.65+Math.random()*.9
+      });
     }
     for(let i=0;i<(boss?6:4);i++){
-      drips.push({x:(Math.random()-.5)*95*size,y:(Math.random()-.5)*32,
+      drips.push({
+        x:(Math.random()-.5)*95*size,y:(Math.random()-.5)*33,
         len:(60+Math.random()*100)*size,speed:14+Math.random()*18,
-        width:5+Math.random()*7,phase:Math.random()*.8});
+        width:4+Math.random()*9,phase:Math.random()*.8,
+        lean:(Math.random()-.5)*15,
+        bulb:.65+Math.random()*.55
+      });
     }
+    const contour=Array.from({length:15},(_,i)=>
+      (27+(Math.random()-.5)*17+8*Math.sin(i*2.7))*size);
     const graphics=this.scene.add.graphics().setDepth(78).setScrollFactor(0);
-    this.items.push({graphics,x:Phaser.Math.Clamp(x,68,this.width-68),
-      y:Phaser.Math.Clamp(y,185,Math.min(490,this.height-185)),color,
-      age:0,duration:boss?8.5:6.5,size,blots,drips,boss});
+    this.items.push({graphics,
+      x:Phaser.Math.Clamp(x,68,this.width-68),
+      y:Phaser.Math.Clamp(y,185,Math.min(490,this.height-185)),
+      color,age:0,duration:boss?8.5:6.5,size,
+      lobes,drips,contour,boss,seed:Math.random()*6.28});
     this.cooldown=boss?6.5:Phaser.Math.Between(10,17);
     return true;
+  }
+  private drawOrganic(g:Phaser.GameObjects.Graphics,cx:number,cy:number,
+    radii:number[],rotate=0,flatten=1){
+    const count=radii.length;
+    const points=radii.map((r,i)=>{
+      const theta=rotate+i*Math.PI*2/count;
+      return {x:cx+Math.cos(theta)*r,y:cy+Math.sin(theta)*r*flatten};
+    });
+    const first=points[0],last=points[count-1];
+    g.beginPath();
+    g.moveTo((first.x+last.x)/2,(first.y+last.y)/2);
+    for(let i=0;i<count;i++){
+      const p=points[i],next=points[(i+1)%count];
+      g.quadraticCurveTo(p.x,p.y,(p.x+next.x)/2,(p.y+next.y)/2);
+    }
+    g.closePath();g.fillPath();
   }
   update(dt:number){
     this.cooldown=Math.max(0,this.cooldown-dt);
@@ -50,29 +76,58 @@ export class GlassSlime{
       const exit=Math.min(1,(s.duration-s.age)/1.8);
       const alpha=Math.max(0,entry*exit);
       const descent=Math.min(s.age*11,s.boss?85:55);
-      g.fillStyle(s.color,alpha*.26);
-      g.fillCircle(s.x,s.y+descent,33*s.size);
-      g.fillStyle(s.color,alpha*.29);
-      for(const b of s.blots){
-        const bx=s.x+b.x,by=s.y+descent+b.y;
-        g.fillCircle(bx,by,b.r);
-        g.fillRoundedRect(bx-b.r*.35,by-b.r*.3,b.r*.7,b.r*.9,b.r*.3);
+      const cy=s.y+descent;
+      // Semi-transparent core made from a smooth but irregular contour.
+      g.fillStyle(s.color,alpha*.19);
+      this.drawOrganic(g,s.x,cy,s.contour,s.seed,.80);
+      // Different elliptical lobes create a soft, biological splash silhouette.
+      g.fillStyle(s.color,alpha*.25);
+      for(const b of s.lobes){
+        const bx=s.x+Math.cos(b.angle)*b.distance;
+        const by=cy+Math.sin(b.angle)*b.distance;
+        const radii=[1,.94,1.12,.87,1.03,.86,1.15,.9].map(v=>b.radius*v);
+        this.drawOrganic(g,bx,by,radii,b.angle,b.stretch);
       }
-      g.fillStyle(s.color,alpha*.32);
+      // Curved, tapering trails, with a hanging tear at the tip.
+      g.fillStyle(s.color,alpha*.34);
       for(const d of s.drips){
         const grow=Phaser.Math.Clamp((s.age-d.phase)/1.8,0,1);
         if(grow<=0)continue;
-        const px=s.x+d.x,py=s.y+descent+d.y;
+        const px=s.x+d.x,py=cy+d.y;
         const length=d.len*grow+Math.max(0,s.age-2)*d.speed*.30;
-        g.fillRoundedRect(px-d.width/2,py,d.width,length,d.width/2);
-        g.fillCircle(px,py+length,d.width*.68);
+        const w=d.width,ex=px+d.lean*grow,ey=py+length;
+        g.beginPath();
+        g.moveTo(px-w*.72,py-5);
+        g.bezierCurveTo(px-w*1.35,py+length*.16,
+          ex-w*.24,py+length*.62,ex-w*.32,ey);
+        g.bezierCurveTo(ex-w*.95,ey+w*.65,ex-w*.55,ey+w*1.50,ex,ey+w*1.45*d.bulb);
+        g.bezierCurveTo(ex+w*.65,ey+w*1.45,ex+w*.88,ey+w*.6,ex+w*.32,ey);
+        g.bezierCurveTo(ex+w*.20,py+length*.50,px+w*.9,py+length*.15,px+w*.72,py-5);
+        g.closePath();g.fillPath();
       }
-      // Subtle wet highlights communicate transparent material on glass.
-      g.lineStyle(2,0xffffff,alpha*.18);
-      g.strokeEllipse(s.x-12,s.y+descent-12,31*s.size,12*s.size);
-      for(let i=0;i<4;i++){
-        const b=s.blots[i];
-        g.strokeCircle(s.x+b.x,s.y+descent+b.y,b.r*.62);
+      // Wet glass highlights follow the organic surface rather than circles.
+      g.lineStyle(1.7,0xffffff,alpha*.16);
+      g.beginPath();
+      g.moveTo(s.x-26*s.size,cy-7*s.size);
+      g.bezierCurveTo(s.x-22*s.size,cy-26*s.size,
+        s.x+3*s.size,cy-32*s.size,s.x+21*s.size,cy-15*s.size);
+      g.strokePath();
+      for(let i=0;i<Math.min(5,s.lobes.length);i++){
+        const b=s.lobes[i],bx=s.x+Math.cos(b.angle)*b.distance;
+        const by=cy+Math.sin(b.angle)*b.distance;
+        g.beginPath();
+        g.moveTo(bx-b.radius*.58,by-b.radius*.15);
+        g.bezierCurveTo(bx-b.radius*.39,by-b.radius*.72,
+          bx+b.radius*.12,by-b.radius*.78,bx+b.radius*.41,by-b.radius*.33);
+        g.strokePath();
+      }
+      // A few tiny irregular satellite droplets add spatter detail.
+      g.fillStyle(s.color,alpha*.19);
+      for(let i=0;i<Math.min(4,s.lobes.length);i++){
+        const b=s.lobes[(i*2)%s.lobes.length];
+        const bx=s.x+Math.cos(b.angle)*(b.distance+b.radius*1.4);
+        const by=cy+Math.sin(b.angle)*(b.distance+b.radius*1.4);
+        this.drawOrganic(g,bx,by,[2.8,3.8,2.4,4.2,3.0,2.3],b.angle);
       }
     }
     this.items=this.items.filter(s=>{
