@@ -99,6 +99,9 @@ class Game extends Phaser.Scene{
         .setStrokeStyle(2,this.retroSoundOn?0xffd17c:0x66869a);
       this.soundtrack.setMuted(!this.retroSoundOn||this.isPaused);
       this.soundLab?.setRetroMode(this.retroSoundOn);
+      // Browsers cannot share locally imported music between devices.
+      // Give mobile players a direct, tappable import route instead of silence.
+      if(!this.retroSoundOn)this.soundLab?.showMissingShiny();
     };
     this.soundBg.on('pointerdown',toggleRetro);
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',14,'#c9dded').setOrigin(.5);
