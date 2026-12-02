@@ -18,7 +18,7 @@ const LEVELS=[
 const SAVE='endo-invaders-progress-v1';
 type Enemy={node:Phaser.GameObjects.Container;hp:number;max:number;kind:number;vx:number;vy:number;phase:number;alive:boolean;boss:boolean;split:boolean;group:number;mode:'formation'|'swarm'|'dive'|'rage'|'orbit';rage:number;targetX:number;decision:number;turn:number;waveY:number;healthBar?:Phaser.GameObjects.Graphics;bossCore?:Phaser.GameObjects.Arc;bossSpikes?:Phaser.GameObjects.Arc[];damageStage?:number};
 type Shot={obj:Phaser.GameObjects.Arc;vy:number;vx:number;damage:number};
-type ToothInvader={node:Phaser.GameObjects.Container;age:number;seed:number};
+type ToothInvader={node:Phaser.GameObjects.Container;age:number;seed:number;hp:number;lastHit:number;halo:Phaser.GameObjects.Arc};
 type DefenseShot={obj:Phaser.GameObjects.Arc;target:Enemy|null;speed:number};
 type Particle={obj:Phaser.GameObjects.Arc;vx:number;vy:number;ttl:number};
 type Save={unlocked:number;bests:number[];lasts:number[];total:number};
@@ -596,7 +596,7 @@ class Game extends Phaser.Scene{
     const smile=this.add.arc(0,3,7,18,162,false,0x257a79,0).setStrokeStyle(2,0x257a79);
     body.add([halo,crown,leftEye,rightEye,smile]);
     const node=this.add.container(x,y,[body]).setDepth(8);
-    this.toothInvader={node,age:0,seed};
+    this.toothInvader={node,age:0,seed,hp:6,lastHit:-10,halo};
     this.toothInvaderCount++;
     this.tone(650,.18,.12,'sine',x,y);
     this.tone(930,.22,.07,'sine',x,y);
@@ -607,6 +607,27 @@ class Game extends Phaser.Scene{
     const label=this.text(W/2,185,message,17,'#baffdf').setOrigin(.5).setDepth(20);
     this.toothHint=label;
     this.toothHintUntil=this.timeInLevel+seconds;
+  }
+  private hitFriendlyTooth(damage:number){
+    const t=this.toothInvader;
+    if(!t||this.timeInLevel-t.lastHit<.15)return;
+    t.lastHit=this.timeInLevel;
+    t.hp=Math.max(0,t.hp-damage);
+    if(t.hp<=0){this.shootFriendlyTooth();return;}
+    // Warm flicker and a slight wobble signal that this visitor is NOT
+    // an ordinary enemy; repeated hits are needed to make it disappear.
+    t.halo.setStrokeStyle(3,0xffcb8b,.9);
+    t.node.setAlpha(.62);
+    this.tone(470,.11,.075,'sine',t.node.x,t.node.y);
+    for(let i=0;i<3;i++)this.bossFragment(
+      t.node.x+Phaser.Math.Between(-12,12),
+      t.node.y+Phaser.Math.Between(-12,12),0xffd9a1);
+    this.time.delayedCall(150,()=>{
+      if(this.toothInvader===t&&t.node.active){
+        t.node.setAlpha(1);
+        t.halo.setStrokeStyle(2,0x8cffe5,.58);
+      }
+    });
   }
   private shootFriendlyTooth(){
     const t=this.toothInvader;if(!t)return;
@@ -812,7 +833,7 @@ class Game extends Phaser.Scene{
       const tipY=this.player.y-40;
       if(this.toothInvader&&Phaser.Math.Distance.Between(
         this.toothInvader.node.x,this.toothInvader.node.y,this.player.x,tipY)<42)
-        this.shootFriendlyTooth();
+        this.hitFriendlyTooth(2);
       for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,tipY)<43)this.hit(e,12);
       return;
     }
@@ -997,7 +1018,7 @@ class Game extends Phaser.Scene{
       const visitor=this.toothInvader;
       if(visitor&&Phaser.Math.Distance.Between(s.obj.x,s.obj.y,
           visitor.node.x,visitor.node.y)<23){
-        this.shootFriendlyTooth();s.obj.destroy();continue;
+        this.hitFriendlyTooth(s.damage===2.5?2:.75);s.obj.destroy();continue;
       }
       for(const e of this.enemies){if(!e.alive)continue;
         if(Phaser.Math.Distance.Between(s.obj.x,s.obj.y,e.node.x,e.node.y)<(e.boss?54:19)){
