@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import './style.css';
-import {MusicDirector,GameAudioEngine} from './music';
+import {GameAudioEngine} from './music';
 import {SoundLab} from './soundLab';
 import {GlassSlime} from './glassSlime';
 
@@ -36,14 +36,14 @@ class Game extends Phaser.Scene{
   private keyboard?:{left:Phaser.Input.Keyboard.Key;right:Phaser.Input.Keyboard.Key;one:Phaser.Input.Keyboard.Key;two:Phaser.Input.Keyboard.Key;three:Phaser.Input.Keyboard.Key};
   private saveData:Save=loadSave();private level=1;private score=0;private integrity=100;
   private started=false;private ended=false;private weapon=1;private spawned=0;private cleared=0;private missed=0;private lastSpawn=0;private lastShot=0;
-  private timeInLevel=0;private clock=0;private lastBeat=0;private targetX=W/2;
+  private timeInLevel=0;private clock=0;private targetX=W/2;
   private hitsInRow=0;private lastKillTime=0;private aggression=0;private groupSerial=0;private lastVolley=0;
   private bossDeathPending=false;
   private bossDefeated=false;private escortKills=0;private escortSpawned=0;
   private readonly escortTarget=10;
   // Auto-fire is active while the player is actually steering, not when left unattended.
   private activeControlPointerId:number|null=null;
-  private audioEngine?:GameAudioEngine;private muted=false;private soundtrack=new MusicDirector();
+  private audioEngine?:GameAudioEngine;private muted=false;
   private soundLab?:SoundLab;
   private lastSpatialMovement=0;
   private toothInvader?:ToothInvader;
@@ -198,7 +198,6 @@ class Game extends Phaser.Scene{
     try{
       if(!this.audioEngine){
         this.audioEngine=new GameAudioEngine();
-        this.soundtrack.unlock(this.audioEngine.ctx,this.audioEngine.musicBus);
         this.soundLab?.onAudioReady(this.audioEngine);
       }
       this.audioEngine.unlock();
@@ -211,10 +210,9 @@ class Game extends Phaser.Scene{
   private noise(dur=.15,volume=.035,x?:number,y?:number){
     if(!this.muted)this.audioEngine?.noise(dur,volume,x,y);
   }
-  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.audioEngine?.setMuted(false);this.soundtrack.preview();}
+  private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.audioEngine?.setMuted(false);}
   private musicTick(){
     const active=this.started&&!this.ended;
-    this.soundtrack.tick(active?Math.max(0,Math.min(1,(85-this.integrity)/65)):0);
     // Keep the entire soundscape aligned with the real defense meter.
     // On the intro and level-select screens use the spacious green mix.
     this.audioEngine?.setDefenseMix(this.integrity,active);
@@ -333,9 +331,8 @@ class Game extends Phaser.Scene{
     this.tweens.add({targets:ring1,scale:1.11,alpha:.55,duration:3400,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     this.tweens.add({targets:softGlow,scale:1.13,alpha:.18,duration:2800,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     panel.on('pointerdown',()=>{
-      this.initAudio();this.soundtrack.setCue('menu');this.menu('select');
+      this.initAudio();this.menu('select');
     });
-    this.soundtrack.setCue('menu');
   }
   // Brief animated defeat interstitial; no full level selector over the message.
   // Return automatically to the cinematic intro, or allow an immediate skip.
@@ -387,7 +384,6 @@ class Game extends Phaser.Scene{
     this.tweens.add({targets:halo,scale:1.13,alpha:.22,duration:1600,yoyo:true,repeat:-1});
     back.on('pointerdown',()=>this.menu('select'));
     this.outbreakReturn=this.time.delayedCall(5600,()=>this.menu('select'));
-    this.soundtrack.setCue('lose');
   }
   // Focused level select and compact transition screens, with no overlapping slogans.
   private menu(mode:'select'|'win'|'lose'|'complete'){
@@ -431,7 +427,6 @@ class Game extends Phaser.Scene{
     this.button(667,label,()=>this.startLevel(target),354);
     const back=this.text(W/2,737,'BACK TO INTRO',16,'#b6d6e0').setOrigin(.5).setInteractive({useHandCursor:true});
     back.on('pointerdown',()=>this.introScreen());this.overlay.add(back);
-    this.soundtrack.setCue(mode==='win'?'win':mode==='lose'?'lose':mode==='complete'?'complete':'menu');
   }
   private setPaused(paused:boolean){
     if(!this.started||this.ended||this.isPaused===paused)return;
@@ -441,7 +436,6 @@ class Game extends Phaser.Scene{
     if(paused){
       this.time.timeScale=0;
       this.tweens.pauseAll();
-      this.soundtrack.setCue('menu');
       const panel=this.add.container(0,0).setDepth(150);
       this.pausePanel=panel;
       const shade=this.add.rectangle(W/2,H/2,W,H,0x06121e,.87).setInteractive();
@@ -468,7 +462,6 @@ class Game extends Phaser.Scene{
       this.pausePanel=undefined;
       // Do not immediately autofire upon returning from a long pause.
       this.activeControlPointerId=null;
-      this.soundtrack.setCue(this.level===5||this.integrity<44?'danger':'play');
     }
   }
   private clearWorld(){
@@ -488,7 +481,7 @@ class Game extends Phaser.Scene{
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
     this.teeth.forEach(t=>{t.intact=true;this.tweens.killTweensOf(t.art);t.art.setVisible(true).setAlpha(1).setY(0).setAngle(0);});
     this.header.setText('LEVEL '+n+'/5');this.scoreLabel.setText('SCORE 00000');this.progressLabel.setText(n===5?'BOSS + '+this.escortTarget+' INVADERS':'0 / '+LEVELS[n-1].quota+' NEUTRALIZED');
-    this.switchWeapon(1);this.tone(730,.25,.085);this.soundtrack.setCue('intro');
+    this.switchWeapon(1);this.tone(730,.25,.085);
   }
   private switchWeapon(n:number){
     this.weapon=n;this.drawWeapon();
@@ -937,9 +930,6 @@ class Game extends Phaser.Scene{
     this.persist();if(success)this.menu(this.level===5?'complete':'win');else this.outbreakScreen();
   }
   update(_time:number,delta:number){
-    if(this.started){const danger=this.integrity<44||this.level===5;
-      if(danger&&this.soundtrack.currentCue!=='danger')this.soundtrack.setCue('danger');
-      else if(!danger&&this.soundtrack.currentCue==='danger')this.soundtrack.setCue('play');}
     this.musicTick();
     if(this.isPaused||!this.started||this.ended)return;
     const dt=Math.min(.04,delta/1000);this.clock+=delta;this.timeInLevel+=dt;
@@ -1047,7 +1037,6 @@ class Game extends Phaser.Scene{
       this.progressLabel.setText(neutralized+' / '+cfg.quota+' INVADERS RESOLVED');
       if(this.cleared>=cfg.quota){this.finish(true);return;}
     }
-    if(this.level>=3&&this.timeInLevel-this.lastBeat>1.3){this.lastBeat=this.timeInLevel;this.tone(120+(this.level*20),.07,.025,'sine');}
   }
 }
 new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#07101f',
