@@ -116,7 +116,7 @@ export class SoundLab{
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='GREEN: your new Shiny + Bass mix (audiomass-output.wav). RED: Soundscape Pad. The old Shiny has been retired. Upload the new WAV once; it is stored only on this device.';
+    info.textContent='GREEN: Shiny + Bass mix. RED: Soundscape Pad. RETROSOUND on the game screen switches the original arcade music on/off separately; effects and pads stay audible. WAVs stay on your device.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
