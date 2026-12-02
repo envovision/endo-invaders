@@ -13,7 +13,7 @@ const chords={menu:[[60,64,67],[65,69,72],[67,71,74],[60,64,67]],
 export class MusicDirector{
   private ctx?:AudioContext;private master?:GainNode;private music?:GainNode;
   private cue:Cue='menu';private next=0;private step=0;
-  private active=false;private muted=false;
+  private active=false;private muted=false;private mixLevel=1;
   private droneOsc?:OscillatorNode;private droneHarm?:OscillatorNode;
   private droneGain?:GainNode;private droneFilter?:BiquadFilterNode;
   private fadeTime=0;
@@ -39,7 +39,13 @@ export class MusicDirector{
   }
   setMuted(v:boolean){
     this.muted=v;
-    if(this.ctx&&this.master)this.master.gain.setTargetAtTime(v?0:.78,this.ctx.currentTime,.08);
+    if(this.ctx&&this.master)this.master.gain.setTargetAtTime(v?0:.78*this.mixLevel,this.ctx.currentTime,.15);
+  }
+  // Crossfade the retro score out as Soundscape takes over near red defense.
+  setMixLevel(level:number){
+    this.mixLevel=Math.max(0,Math.min(1,level));
+    if(this.ctx&&this.master)this.master.gain.setTargetAtTime(
+      this.muted?0:.78*this.mixLevel,this.ctx.currentTime,.8);
   }
   setCue(cue:Cue){
     if(this.cue===cue)return;
@@ -130,6 +136,7 @@ export class GameAudioEngine{
   private sampleBus:GainNode;
   private stems=new Map<'soundscape'|'shiny',{buffer:AudioBuffer;source:AudioBufferSourceNode;gain:GainNode;filter:BiquadFilterNode;pan:StereoPannerNode;mod:OscillatorNode}>();
   private adaptiveEnabled=true;
+  private retroMode=false;
   private padLevel=.27;
   private defense=100;
   private musicActive=false;
@@ -188,6 +195,10 @@ export class GameAudioEngine{
   }
   setAdaptiveEnabled(enabled:boolean){
     this.adaptiveEnabled=enabled;
+    this.updateStemLevels();
+  }
+  setRetroMode(enabled:boolean){
+    this.retroMode=enabled;
     this.updateStemLevels();
   }
   setDefenseMix(integrity:number,active:boolean){
@@ -269,9 +280,11 @@ export class GameAudioEngine{
     green=green*green*(3-2*green);
     const red=1-green,quiet=this.paused?.32:1;
     const mix=this.adaptiveEnabled?this.musicLevel*(this.padLevel/.27)*quiet:0;
+    // RETROSOUND ON: original score in green, crossfade to Soundscape
+    // towards red. RETROSOUND OFF: Shiny+Bass in green, Pad in red.
     const gains={
-      shiny:mix*(.46*green+.025*red),
-      soundscape:mix*(.03*green+.58*red)
+      shiny:this.retroMode?0:mix*(.46*green+.025*red),
+      soundscape:mix*(this.retroMode?.62*red:(.03*green+.58*red))
     };
     for(const [key,stem] of this.stems){
       stem.gain.gain.setTargetAtTime(gains[key],now,.85);
