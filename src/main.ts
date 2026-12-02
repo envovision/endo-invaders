@@ -212,7 +212,13 @@ class Game extends Phaser.Scene{
     if(!this.muted)this.audioEngine?.noise(dur,volume,x,y);
   }
   private audioTest(){this.initAudio();this.muted=false;this.soundLabel.setText('SOUND ON ♪');this.audioEngine?.setMuted(false);this.soundtrack.preview();}
-  private musicTick(){this.soundtrack.tick(this.started&&!this.ended?Math.max(0,Math.min(1,(85-this.integrity)/65)):0);}
+  private musicTick(){
+    const active=this.started&&!this.ended;
+    this.soundtrack.tick(active?Math.max(0,Math.min(1,(85-this.integrity)/65)):0);
+    // Keep the entire soundscape aligned with the real defense meter.
+    // On the intro and level-select screens use the spacious green mix.
+    this.audioEngine?.setDefenseMix(this.integrity,active);
+  }
   private clearOverlay(){
     if(this.outbreakReturn){this.outbreakReturn.remove(false);this.outbreakReturn=undefined;}
     for(const obj of this.overlay.list)this.tweens.killTweensOf(obj);
