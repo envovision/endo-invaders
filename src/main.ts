@@ -348,8 +348,6 @@ class Game extends Phaser.Scene{
       onComplete:()=>{if(question.active)this.tweens.add({targets:question,scale:1.055,duration:1700,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});}});
     this.tweens.add({targets:[earIcon,earphones],alpha:1,duration:750,delay:2350});
     this.tweens.add({targets:[panel,label],alpha:1,duration:660,delay:2550});
-    this.tweens.add({targets:ring1,scale:1.11,alpha:.55,duration:3400,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
-    this.tweens.add({targets:softGlow,scale:1.13,alpha:.18,duration:2800,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     panel.on('pointerdown',()=>{
       this.initAudio();this.menu('select');
     });
