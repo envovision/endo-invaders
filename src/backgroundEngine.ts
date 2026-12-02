@@ -1,130 +1,166 @@
 import Phaser from 'phaser';
 
 /**
- * Gamescape Background Engine — reusable Phaser background framework.
+ * Gamescape Background Engine — reusable atmosphere framework.
+ * Preset: CLASSIC MILKY WAY.
  *
- * Five interchangeable elements:
- *  1. Depth layers: near / middle / far elements with distinct parallax.
- *  2. Ambient motion: low-frequency floating stars and breathing haze.
- *  3. Reactive light: environmental warmth/darkness driven by game tension.
- *  4. Environmental events: rare distant streaks and drifting glints.
- *  5. Sound-linked atmosphere: smoothed analyser energy, never sharp flashes.
+ * Depth layers: a softened diagonal galactic ribbon and sparse foreground stars.
+ * Ambient motion: slow ribbon drift and a tiny parallax offset.
+ * Reactive light: danger darkens the scene and adds a restrained warm hue.
+ * Environmental events: rare distant glints, never projectile-like.
+ * Sound-linked atmosphere: very low-amplitude response to real audio energy.
  *
- * This classic-space preset deliberately stays dark and visually quiet so
- * enemies, projectiles, and game HUD remain easy to track on smartphones.
+ * Intentionally muted: gameplay sprites remain the brightest visual elements.
  */
 export type BackgroundState={
-  elapsed:number;
-  defense:number;
-  playing:boolean;
-  danger:boolean;
-  audioEnergy:number;
-  paused:boolean;
+  elapsed:number;defense:number;playing:boolean;danger:boolean;
+  audioEnergy:number;paused:boolean;
 };
 type Dot={sprite:Phaser.GameObjects.Arc;x:number;y:number;phase:number;speed:number;drift:number;size:number};
-type Streak={sprite:Phaser.GameObjects.Rectangle;life:number;duration:number;vx:number;vy:number};
+type Streak={sprite:Phaser.GameObjects.Arc;life:number;duration:number;vx:number;vy:number};
 export class GamescapeBackground{
-  private far:Dot[]=[];
-  private middle:Dot[]=[];
-  private near:Dot[]=[];
-  private events:Streak[]=[];
-  private haze:Phaser.GameObjects.Ellipse[]=[];
-  private shade:Phaser.GameObjects.Rectangle;
-  private dangerGlow:Phaser.GameObjects.Ellipse;
+  private readonly far:Dot[]=[];
+  private readonly middle:Dot[]=[];
+  private readonly near:Dot[]=[];
+  private readonly events:Streak[]=[];
+  private readonly galaxy:Phaser.GameObjects.Container;
+  private readonly galaxyGlows:Phaser.GameObjects.Ellipse[]=[];
+  private readonly shade:Phaser.GameObjects.Rectangle;
+  private readonly dangerGlow:Phaser.GameObjects.Ellipse;
   private time=0;
-  private glow=0;
-  private sound=0;
-  private eventCountdown=13;
-  private lastLevel=1;
+  private danger=0;
+  private audio=0;
+  private eventCountdown=15;
 
   constructor(private scene:Phaser.Scene,private width:number,private height:number){
+    // A diagonal milky-way ribbon, tilted ~30 degrees. Multiple overlapping
+    // translucent soft shapes evoke cosmic dust without photographic noise.
+    // These are static draw objects with only a tiny, slow container motion.
+    this.galaxy=scene.add.container(width*.5,height*.49)
+      .setDepth(-27).setScrollFactor(0);
+    const layers=[
+      {w:570,h:170,color:0x264469,a:.027,dy:0},
+      {w:535,h:121,color:0x35577b,a:.035,dy:-5},
+      {w:493,h:83,color:0x637b91,a:.043,dy:3},
+      {w:436,h:49,color:0x8ba7a7,a:.032,dy:-2},
+      {w:356,h:23,color:0xb8c3b4,a:.020,dy:2},
+      {w:284,h:11,color:0xd9d3bb,a:.014,dy:1}
+    ];
+    // Use individual ellipses with the same tilt to create a feathered band.
+    for(const entry of layers){
+      const shape=scene.add.ellipse(0,entry.dy,entry.w,entry.h,entry.color,entry.a)
+        .setRotation(-.51);
+      this.galaxy.add(shape);
+      this.galaxyGlows.push(shape);
+    }
+    // A few uneven dust clouds prevent the ribbon looking like a straight bar.
+    const dustPatches=[
+      [-106,30,116,43,0x59748a,.020],
+      [-12,0,139,49,0x78979a,.018],
+      [95,-28,103,39,0x9ca5a5,.018],
+      [173,-59,77,25,0x536e87,.023]
+    ] as const;
+    for(const [x,y,w,h,color,alpha] of dustPatches){
+      const cloud=scene.add.ellipse(x,y,w,h,color,alpha).setRotation(-.48);
+      this.galaxy.add(cloud);
+    }
+    // Star density reduced drastically. Most tiny points live IN the galactic
+    // ribbon; only a handful of larger, almost stationary stars float outside.
+    for(let i=0;i<32;i++){
+      const along=(Math.random()-.5)*410;
+      const across=(Math.random()-.5)*76;
+      const angle=-.51;
+      const x=along*Math.cos(angle)-across*Math.sin(angle);
+      const y=along*Math.sin(angle)+across*Math.cos(angle);
+      const size=.27+Math.random()*.42;
+      const dot=scene.add.circle(x,y,size,
+        i%9===0?0xcbd1c0:0x91aebb,.10+Math.random()*.12);
+      this.galaxy.add(dot);
+    }
     const add=(count:number,depth:number,alpha:number,radius:[number,number],
       tint:number,drift:number,speed:number,output:Dot[])=>{
       for(let i=0;i<count;i++){
-        const x=Phaser.Math.Between(7,width-7);
-        const y=Phaser.Math.Between(167,Math.min(height-102,677));
+        const x=Phaser.Math.Between(10,width-10);
+        const y=Phaser.Math.Between(182,Math.min(height-115,652));
         const size=radius[0]+Math.random()*(radius[1]-radius[0]);
-        const dot=scene.add.circle(x,y,size,tint,alpha*(.54+Math.random()*.55))
+        const dot=scene.add.circle(x,y,size,tint,alpha*(.65+Math.random()*.35))
           .setDepth(depth).setScrollFactor(0);
         output.push({sprite:dot,x,y,phase:Math.random()*Math.PI*2,
           speed:speed*(.6+Math.random()*.7),drift,size});
       }
     };
-    // A truly classic starfield in three almost imperceptible depth planes.
-    add(45,-25,.30,[.35,1.05],0x7596be,.24,.25,this.far);
-    add(24,-23,.35,[.55,1.45],0x8db7c7,.55,.42,this.middle);
-    add(9,-21,.27,[.6,1.65],0xb2deeb,1.0,.62,this.near);
-    const hazeA=scene.add.ellipse(width*.21,height*.33,width*.84,150,0x18446c,.036)
-      .setDepth(-26).setScrollFactor(0);
-    const hazeB=scene.add.ellipse(width*.85,height*.63,width*.69,230,0x1d6b79,.033)
-      .setDepth(-26).setScrollFactor(0);
-    this.haze=[hazeA,hazeB];
-    this.dangerGlow=scene.add.ellipse(width*.5,height*.35,width*1.14,345,0x733348,0)
+    add(5,-25,.20,[.45,.95],0x819fbe,.22,.21,this.far);
+    add(4,-23,.24,[.55,1.15],0xa1beca,.47,.29,this.middle);
+    add(2,-21,.24,[.75,1.35],0xd0d5cd,.67,.40,this.near);
+    this.dangerGlow=scene.add.ellipse(width*.5,height*.43,width*1.1,375,0x783c50,0)
       .setDepth(-24).setScrollFactor(0);
-    // Shadowing rises with danger but only under the actual gameplay field.
-    this.shade=scene.add.rectangle(width/2,(170+675)/2,width,505,0x090b20,0)
+    this.shade=scene.add.rectangle(width*.5,(170+675)*.5,width,505,0x0b1021,0)
       .setDepth(-19).setScrollFactor(0);
   }
-  setLevel(level:number){
-    this.lastLevel=level;
-    // Keep a consistent art direction, allowing only subtle level-dependent
-    // environmental motion rather than entire background replacements.
+  setLevel(_level:number){
+    // Preserving an identifiable look across levels is intentional.
   }
   update(dt:number,state:BackgroundState){
     if(state.paused)return;
     const step=Math.min(.05,Math.max(0,dt));
     this.time+=step;
-    const urgency=state.playing?Phaser.Math.Clamp((77-state.defense)/65,0,1):0;
-    this.glow=Phaser.Math.Linear(this.glow,urgency,Math.min(1,step*.55));
-    this.sound=Phaser.Math.Linear(this.sound,
-      Phaser.Math.Clamp(state.audioEnergy,0,1),Math.min(1,step*2.7));
-    const breathe=Math.sin(this.time*.23);
-    const activity=1+this.glow*.15+Math.min(.16,this.sound*.22);
-    const parallax=(list:Dot[],multiplier:number)=>{
-      for(const dot of list){
+    const dangerTarget=state.playing?
+      Phaser.Math.Clamp((77-state.defense)/65,0,1):0;
+    this.danger=Phaser.Math.Linear(this.danger,dangerTarget,Math.min(1,step*.55));
+    this.audio=Phaser.Math.Linear(this.audio,
+      Phaser.Math.Clamp(state.audioEnergy,0,1),Math.min(1,step*2.0));
+    // Barely perceptible drift on the milky-way as a single composition.
+    this.galaxy.x=this.width*.5+Math.sin(this.time*.075)*3.2;
+    this.galaxy.y=this.height*.49+Math.cos(this.time*.056)*2.1;
+    this.galaxy.rotation=Math.sin(this.time*.035)*.006;
+    const breathe=Math.sin(this.time*.22);
+    for(let i=0;i<this.galaxyGlows.length;i++){
+      const glow=this.galaxyGlows[i];
+      const factor=1+Math.min(.11,this.audio*.18)+breathe*.028;
+      glow.setAlpha(factor);
+    }
+    const animate=(dots:Dot[],multiplier:number)=>{
+      for(const dot of dots){
         const t=this.time*dot.speed+dot.phase;
-        // Very slow drift, tiny amplitude: avoid visual competition with targets.
         dot.sprite.x=dot.x+Math.sin(t)*dot.drift*multiplier;
-        dot.sprite.y=dot.y+Math.cos(t*.58)*dot.drift*.68;
-        const base=dot.size<.7?.22:.32;
+        dot.sprite.y=dot.y+Math.cos(t*.56)*dot.drift*.56;
         dot.sprite.setAlpha(Phaser.Math.Clamp(
-          base+Math.sin(t*.8)*.055+this.sound*.038,0,.46));
+          .17+Math.sin(t*.7)*.035+this.audio*.017,0,.27));
       }
     };
-    parallax(this.far,.8);parallax(this.middle,1.2);parallax(this.near,1.65);
-    this.haze[0].x=this.width*.21+Math.sin(this.time*.09)*9;
-    this.haze[1].x=this.width*.85+Math.sin(this.time*.07+1.6)*11;
-    this.haze[0].setAlpha((.72+.1*breathe+.14*this.sound)*activity);
-    this.haze[1].setAlpha((.75+.1*Math.sin(this.time*.19)+.2*this.sound)*activity);
-    this.shade.setAlpha(this.glow*.28);
-    this.dangerGlow.setAlpha(this.glow*(.10+.014*Math.sin(this.time*.55)));
+    animate(this.far,.65);animate(this.middle,.93);animate(this.near,1.18);
+    this.shade.setAlpha(this.danger*.18);
+    this.dangerGlow.setAlpha(this.danger*(.058+Math.sin(this.time*.39)*.006));
     this.eventCountdown-=step;
     if(this.eventCountdown<=0){
-      this.eventCountdown=11+Math.random()*14;
-      if(state.playing&&this.events.length<2)this.event();
+      this.eventCountdown=19+Math.random()*24;
+      if(state.playing&&this.events.length<1)this.event();
     }
-    for(const ev of this.events){
-      ev.life+=step;ev.sprite.x+=ev.vx*step;ev.sprite.y+=ev.vy*step;
-      const progress=ev.life/ev.duration;
-      ev.sprite.setAlpha(Math.max(0,Math.sin(progress*Math.PI))*.20);
+    for(const event of this.events){
+      event.life+=step;event.sprite.x+=event.vx*step;
+      event.sprite.y+=event.vy*step;
+      event.sprite.setAlpha(Math.max(0,
+        Math.sin(event.life/event.duration*Math.PI))*.16);
     }
-    this.events=this.events.filter(ev=>{
+    this.events.splice(0,this.events.length,...this.events.filter(ev=>{
       if(ev.life<ev.duration)return true;
       ev.sprite.destroy();return false;
-    });
+    }));
   }
   private event(){
-    const x=Phaser.Math.Between(33,this.width-33);
-    const y=Phaser.Math.Between(188,420);
-    // One faint distant mote, not a meteor shower or false projectile.
-    const sprite=this.scene.add.rectangle(x,y,1.4,13,0x8dd3cc,.0)
-      .setDepth(-22).setRotation(.22+Math.random()*.17).setScrollFactor(0);
-    this.events.push({sprite,life:0,duration:3.3,vx:1+Math.random()*2,vy:5+Math.random()*4});
+    const x=Phaser.Math.Between(25,this.width-25);
+    const y=Phaser.Math.Between(190,450);
+    // A single short-lived glint; never a bright streak mistaken for a shot.
+    const sprite=this.scene.add.circle(x,y,1.2,0xaecbca,0)
+      .setDepth(-22).setScrollFactor(0);
+    this.events.push({sprite,life:0,duration:3.7,
+      vx:.5+Math.random(),vy:1+Math.random()*2});
   }
   destroy(){
+    this.galaxy.destroy();
     for(const dot of [...this.far,...this.middle,...this.near])dot.sprite.destroy();
-    for(const layer of this.haze)layer.destroy();
     this.dangerGlow.destroy();this.shade.destroy();
-    for(const ev of this.events)ev.sprite.destroy();this.events=[];
+    for(const ev of this.events)ev.sprite.destroy();
+    this.events.length=0;
   }
 }
