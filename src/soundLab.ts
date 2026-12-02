@@ -118,7 +118,7 @@ export class SoundLab{
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='GREEN: original score + Shiny Ambience and suspense bass. RED: Soundscape Pad takes over. Smooth automatic crossfades. The WAVs stay on your device.';
+    info.textContent='GREEN: Shiny Ambience + suspense bass. RED: Soundscape Pad takes over. No repeating original melody. Smooth crossfades; files stay on your device.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
@@ -127,15 +127,15 @@ export class SoundLab{
     const selector=document.createElement('select');
     selector.style.cssText='width:100%;padding:9px;color:#edfff8;background:#163343;'+
       'border:1px solid #648f9f;border-radius:6px;touch-action:manipulation;';
-    selector.add(new Option('Original + adaptive three-layer mix','adaptive'));
-    selector.add(new Option('Original music only','original'));
+    selector.add(new Option('Shiny + Soundscape + Bass Drone','adaptive'));
+    selector.add(new Option('Soundscape off (effects only)','original'));
     selector.value=this.adaptiveEnabled?'adaptive':'original';
     selector.addEventListener('change',()=>{
       this.unlockAudio();
       this.adaptiveEnabled=selector.value==='adaptive';
       try{localStorage.setItem('endo-soundlab-adaptive-v1',this.adaptiveEnabled?'on':'off')}catch{}
       this.applyMix();
-      this.setStatus(this.adaptiveEnabled?'Adaptive soundtrack enabled.':'Original music only.');
+      this.setStatus(this.adaptiveEnabled?'Ambient mix enabled.':'Ambient off — game effects only.');
     });
     this.selector=selector;choiceLabel.append(selector);body.append(choiceLabel);
     for(const track of TRACKS){
@@ -181,7 +181,7 @@ export class SoundLab{
       label.append(name,slider,amount);body.append(label);
       return slider;
     };
-    this.musicSlider=mkSlider('Original',75);
+    this.musicSlider=mkSlider('Mix',75);
     this.fxSlider=mkSlider('Effects',88);
     this.ambientSlider=mkSlider('Ambient',20);
     this.padSlider=mkSlider('Pads',27);
