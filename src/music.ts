@@ -134,7 +134,7 @@ export class GameAudioEngine{
   private defense=100;
   private musicActive=false;
   private musicLevel=.80;
-  private effectsLevel=.88;
+  private effectsLevel=1.15;
   private ambientLevel=.20;
   private compressor:DynamicsCompressorNode;
   private noiseBuffer:AudioBuffer;
@@ -143,7 +143,7 @@ export class GameAudioEngine{
     const c=new AudioContext();this.ctx=c;
     const music=c.createGain(),fx=c.createGain(),ambient=c.createGain(),samples=c.createGain(),master=c.createGain();
     const limiter=c.createDynamicsCompressor();
-    music.gain.value=.80;fx.gain.value=.88;ambient.gain.value=.20;samples.gain.value=0;
+    music.gain.value=.80;fx.gain.value=1.15;ambient.gain.value=.20;samples.gain.value=0;
     master.gain.value=.85;
     limiter.threshold.value=-13;limiter.knee.value=9;limiter.ratio.value=5;
     limiter.attack.value=.008;limiter.release.value=.24;
@@ -178,7 +178,7 @@ export class GameAudioEngine{
   }
   setSoundLabVolumes(levels:{music:number;effects:number;ambient:number}){
     this.musicLevel=Math.max(0,Math.min(1,levels.music));
-    this.effectsLevel=Math.max(0,Math.min(1,levels.effects));
+    this.effectsLevel=Math.max(0,Math.min(1.3,levels.effects));
     this.ambientLevel=Math.max(0,Math.min(1,levels.ambient));
     this.setPaused(this.paused);
   }
@@ -280,10 +280,12 @@ export class GameAudioEngine{
     }
   }
   private spatial(x:number,y:number,ambient=false){
-    const c=this.ctx, p=c.createPanner();
-    p.panningModel='HRTF';p.distanceModel='inverse';
-    p.refDistance=2;p.maxDistance=12;p.rolloffFactor=.37;
-    p.setPosition(((x/390)-.5)*7,((390-y)/780)*3,-2.4);
+    // Strongly localized stereo SFX. The previous distant HRTF panner
+    // attenuated every shot; equal-power stereo keeps impacts upfront
+    // while making left/right motion obvious on headphones.
+    const c=this.ctx,p=c.createStereoPanner();
+    const nx=Math.max(-1,Math.min(1,(x/390-.5)*2));
+    p.pan.value=nx*.93;
     p.connect(ambient?this.ambientBus:this.effectsBus);
     return p;
   }
