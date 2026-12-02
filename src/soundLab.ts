@@ -3,10 +3,12 @@ import type {GameAudioEngine} from './music';
 type Stem='soundscape'|'shiny';
 const TRACKS:{id:Stem;label:string;hint:string}[]=[
   {id:'soundscape',label:'Soundscape Pad',hint:'17.8s · B minor · red defense'},
-  {id:'shiny',label:'Shiny Ambience',hint:'43.8s · C minor · green defense'}
+  {id:'shiny',label:'Shiny + Bass Mix',hint:'31.8s · new premixed stereo WAV · green defense'}
 ];
 const DB='endo-invaders-local-soundlab-v1';
 const STORE='samples';
+// Version the Shiny slot so the old cached Shiny WAV cannot silently play.
+const storageKey=(id:Stem)=>id==='shiny'?'shiny-mix-v2':id;
 const uiCss='font:13px system-ui,Arial,sans-serif;color:#d9f9f1;';
 function openStore():Promise<IDBDatabase>{
   return new Promise((resolve,reject)=>{
@@ -20,7 +22,7 @@ async function stored(id:string):Promise<Blob|undefined>{
   const db=await openStore();
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(STORE,'readonly');
-    const req=tx.objectStore(STORE).get(id);
+    const req=tx.objectStore(STORE).get(storageKey(id as Stem));
     req.onsuccess=()=>resolve(req.result as Blob|undefined);
     req.onerror=()=>reject(req.error);
     tx.oncomplete=()=>db.close();
@@ -30,7 +32,7 @@ async function save(id:string,file:Blob):Promise<void>{
   const db=await openStore();
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(STORE,'readwrite');
-    tx.objectStore(STORE).put(file,id);
+    tx.objectStore(STORE).put(file,storageKey(id as Stem));
     tx.oncomplete=()=>{db.close();resolve()};
     tx.onerror=()=>{db.close();reject(tx.error)};
   });
@@ -64,7 +66,7 @@ export class SoundLab{
       }catch{this.setStatus('Private storage unavailable; reimport WAV files on this device.')}
     }
     const names=TRACKS.filter(t=>this.loaded.has(t.id)).map(t=>t.label);
-    this.setStatus(names.length===2?'Both WAV files READY. Shiny plays when green; Soundscape when red.':names.length===1?'READY: '+names[0]+'. Load the other WAV too.':'Neither WAV loaded. Add Shiny Ambience and Soundscape Pad here.');
+    this.setStatus(names.length===2?'Both WAV files READY. New Shiny + Bass mix plays when green; Soundscape when red.':names.length===1?'READY: '+names[0]+'. Load the other WAV too.':'Load the NEW Shiny + Bass Mix (audiomass-output.wav) and Soundscape Pad. Old Shiny is no longer used.');
   }
   private setStatus(message:string){this.status.textContent=message;}
   private async decode(id:Stem,blob:Blob){
@@ -79,7 +81,7 @@ export class SoundLab{
   }
   private markLoaded(id:Stem){
     const status=this.readyLabels.get(id);
-    if(status)status.textContent='READY';
+    if(status)status.textContent='REPLACE WAV';
   }
   private syncBuffers(){
     if(!this.engine)return;
@@ -107,14 +109,14 @@ export class SoundLab{
       'background:rgba(5,22,34,.97);border:1px solid #75d7c0;border-radius:12px;'+
       'box-shadow:0 6px 25px #000b;touch-action:manipulation;';
     const summary=document.createElement('summary');
-    summary.textContent='♫  SOUND LAB · SHINY + SOUNDSCAPE';
+    summary.textContent='♫  SOUND LAB · SHINY+BASS / SOUNDSCAPE';
     summary.style.cssText='padding:10px 14px;cursor:pointer;font-weight:700;letter-spacing:.03em;'+
       'color:#a7ffdf;touch-action:manipulation;';
     outer.append(summary);
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='GREEN: Shiny Ambience. RED: Soundscape Pad. No bass, synthetic hum or repeating tune. Load each WAV here once on this device. Both samples stay in your browser.';
+    info.textContent='GREEN: your new Shiny + Bass mix (audiomass-output.wav). RED: Soundscape Pad. The old Shiny has been retired. Upload the new WAV once; it is stored only on this device.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
@@ -123,7 +125,7 @@ export class SoundLab{
     const selector=document.createElement('select');
     selector.style.cssText='width:100%;padding:9px;color:#edfff8;background:#163343;'+
       'border:1px solid #648f9f;border-radius:6px;touch-action:manipulation;';
-    selector.add(new Option('Shiny + Soundscape Pad','adaptive'));
+    selector.add(new Option('New Shiny + Bass / Soundscape Pad','adaptive'));
     selector.add(new Option('Soundscape off (effects only)','original'));
     selector.value=this.adaptiveEnabled?'adaptive':'original';
     selector.addEventListener('change',()=>{
@@ -158,7 +160,7 @@ export class SoundLab{
           this.syncBuffers();
           try{await save(track.id,selected)}
           catch{this.setStatus('Loaded for this session; browser storage unavailable.');return}
-          this.setStatus(track.label+' saved locally. Adaptive mix updated.');
+          this.setStatus(track.label+' replaced and saved locally. Adaptive mix updated.');
         }catch{this.setStatus('Could not decode '+selected.name+' — try WAV or MP3.')}
       });
       row.append(desc,status,file);body.append(row);
@@ -187,7 +189,7 @@ export class SoundLab{
     note.style.cssText='color:#91b5bd;line-height:1.35;';
     body.append(note);
     this.status=document.createElement('div');
-    this.status.textContent='Load Shiny Ambience and Soundscape Pad to hear the real soundtracks. If a WAV is missing, there is no substitute hum.';
+    this.status.textContent='Load the NEW Shiny + Bass mix (audiomass-output.wav) and Soundscape Pad. Previous Shiny WAV is no longer used.';
     this.status.style.cssText='min-height:34px;color:#b5ffe3;font-size:12px;';
     body.append(this.status);
     outer.append(body);
