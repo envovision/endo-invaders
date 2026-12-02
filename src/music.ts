@@ -51,14 +51,19 @@ export class MusicDirector{
     if(!this.ctx||!this.active||this.ctx.state!=='running')return;
     const c=this.ctx,now=c.currentTime,mode=this.cue;
     const dark=mode==='danger'||mode==='lose';
-    const target=mode==='danger'?.15:mode==='play'?.025:mode==='intro'?.018:mode==='menu'?.014:0;
+    // Defensive losses progressively reveal the bass drone.
+    // The energy term rises continuously as molars disappear, not only
+    // when the game changes to danger music.
+    const threat=Math.max(0,Math.min(1,intensity));
+    const baseline=mode==='danger'?.055:mode==='play'?.020:mode==='intro'?.012:mode==='menu'?.014:0;
+    const target=baseline+threat*.24;
     if(this.droneGain&&this.droneOsc&&this.droneHarm&&this.droneFilter){
       // A sub layer with a quiet octave harmonic, audible on small speakers too.
       const moving=dark?49+(Math.sin(now*.7)*1.8):55+(Math.sin(now*.22)*.35);
       this.droneOsc.frequency.setTargetAtTime(moving,now,.45);
       this.droneHarm.frequency.setTargetAtTime(moving*2,now,.45);
-      this.droneFilter.frequency.setTargetAtTime(dark?410:250,now,.35);
-      this.droneGain.gain.setTargetAtTime(target*(1+Math.min(.2,intensity*.2)),now,dark?.42:1.2);
+      this.droneFilter.frequency.setTargetAtTime(dark?410+threat*90:250+threat*135,now,.35);
+      this.droneGain.gain.setTargetAtTime(target,now,threat>.55?.32:1.15);
     }
     if(mode==='win'||mode==='lose'||mode==='complete')return;
     if(this.next<now-.2)this.next=now+.06;
@@ -263,6 +268,37 @@ export class GameAudioEngine{
     hiss.connect(hissFilter);hissFilter.connect(hissGain);hissGain.connect(p);
     hiss.start(now);hiss.stop(now+(big?.41:.23));
     low.onended=()=>{p.disconnect()};
+  }
+  // A decisive low-end tooth explosion, louder than standard invader hits.
+  // Three staggered elements make the impact substantial without clipping:
+  // deep body, mid crack and gritty debris. The compressor stays downstream.
+  toothExplosion(x:number,y:number,all=false){
+    if(this.paused||this.ctx.state!=='running')return;
+    const c=this.ctx,now=c.currentTime,p=this.spatial(x,y);
+    const sub=c.createOscillator(),subGain=c.createGain();
+    sub.type='sine';sub.frequency.setValueAtTime(all?145:190,now);
+    sub.frequency.exponentialRampToValueAtTime(all?37:51,now+(all?.67:.43));
+    subGain.gain.setValueAtTime(.0001,now);
+    subGain.gain.exponentialRampToValueAtTime(all?.85:.62,now+.017);
+    subGain.gain.exponentialRampToValueAtTime(.0001,now+(all?.7:.46));
+    sub.connect(subGain);subGain.connect(p);
+    sub.start(now);sub.stop(now+(all?.72:.48));
+    const crack=c.createOscillator(),cg=c.createGain();
+    crack.type='sawtooth';crack.frequency.setValueAtTime(all?250:340,now);
+    crack.frequency.exponentialRampToValueAtTime(80,now+.17);
+    cg.gain.setValueAtTime(.0001,now);
+    cg.gain.linearRampToValueAtTime(all?.19:.14,now+.012);
+    cg.gain.exponentialRampToValueAtTime(.0001,now+.2);
+    crack.connect(cg);cg.connect(p);
+    crack.start(now);crack.stop(now+.22);
+    const noise=c.createBufferSource(),bp=c.createBiquadFilter(),ng=c.createGain();
+    noise.buffer=this.noiseBuffer;bp.type='bandpass';bp.frequency.value=all?470:700;bp.Q.value=.55;
+    ng.gain.setValueAtTime(.0001,now);
+    ng.gain.linearRampToValueAtTime(all?.47:.31,now+.015);
+    ng.gain.exponentialRampToValueAtTime(.0001,now+(all?.52:.32));
+    noise.connect(bp);bp.connect(ng);ng.connect(p);
+    noise.start(now);noise.stop(now+(all?.54:.34));
+    sub.onended=()=>p.disconnect();
   }
   // Restrained position-dependent shimmer for creature movement and boss retreats.
   movement(x:number,y:number,boss=false){
