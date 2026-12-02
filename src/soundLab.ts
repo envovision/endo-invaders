@@ -7,6 +7,12 @@ const TRACKS:{id:Stem;label:string;hint:string}[]=[
 ];
 const DB='endo-invaders-local-soundlab-v1';
 const STORE='samples';
+// Ship licensed audio with the public Vite assets. Prefer site-hosted tracks,
+// retaining local audio only as an offline/backwards-compatible fallback.
+const ASSETS:Record<Stem,string>={
+  shiny:'/audio/shiny-bass-mix.mp3',
+  soundscape:'/audio/soundscape-pad.mp3'
+};
 // Version the Shiny slot so the old cached Shiny WAV cannot silently play.
 const storageKey=(id:Stem)=>id==='shiny'?'shiny-mix-v2':id;
 const uiCss='font:13px system-ui,Arial,sans-serif;color:#d9f9f1;';
@@ -39,6 +45,8 @@ async function save(id:string,file:Blob):Promise<void>{
 }
 export class SoundLab{
   private loaded=new Map<Stem,AudioBuffer>();
+  private restoring=true;
+  private sources=new Map<Stem,'website'|'local'>();
   private engine?:GameAudioEngine;
   private adaptiveEnabled=true;
   private retroSoundOn=true;
@@ -62,15 +70,37 @@ export class SoundLab{
     this.syncBuffers();
   }
   private async restore(){
-    for(const entry of TRACKS){
+    await Promise.all(TRACKS.map(async entry=>{
+      // First try the deployed licensed asset, which works on any device.
+      // An absent asset or failed request must not suppress a local fallback.
+      try{
+        const response=await fetch(ASSETS[entry.id],{cache:'force-cache'});
+        if(!response.ok)throw new Error('HTTP '+response.status);
+        const blob=await response.blob();
+        await this.decode(entry.id,blob);
+        this.sources.set(entry.id,'website');
+        this.markLoaded(entry.id);
+        this.syncBuffers();
+        return;
+      }catch{}
       try{
         const blob=await stored(entry.id);
-        if(blob){await this.decode(entry.id,blob);this.markLoaded(entry.id);this.syncBuffers()}
-      }catch{this.setStatus('Private storage unavailable; reimport WAV files on this device.')}
-    }
+        if(blob){
+          await this.decode(entry.id,blob);
+          this.sources.set(entry.id,'local');
+          this.markLoaded(entry.id);
+          this.syncBuffers();
+        }
+      }catch{}
+    }));
+    this.restoring=false;
     const names=TRACKS.filter(t=>this.loaded.has(t.id)).map(t=>t.label);
     this.updateAvailability();
-    this.setStatus(names.length===2?'Both WAV files READY. New Shiny + Bass mix plays when green; Soundscape when red.':names.length===1?'READY: '+names[0]+'. Load the other WAV too.':'Load the NEW Shiny + Bass Mix (audiomass-output.wav) and Soundscape Pad. Old Shiny is no longer used.');
+    this.setStatus(names.length===2
+      ? 'Both licensed tracks ready: '+TRACKS.map(t=>t.label+' ('+this.sources.get(t.id)+')').join(', ')+'.'
+      :names.length===1
+      ? 'READY: '+names[0]+'. The other track is unavailable.'
+      : 'Audio files are not on this deployment yet. Add the two MP3 files to public/audio/ in the repository.');
   }
   private setStatus(message:string){this.status.textContent=message;}
   private async decode(id:Stem,blob:Blob){
@@ -123,7 +153,7 @@ export class SoundLab{
   }
   hasShiny(){return this.loaded.has('shiny');}
   showMissingShiny(){
-    if(this.hasShiny())return;
+    if(this.hasShiny()||this.restoring)return;
     if(!this.panel.isConnected)document.body.append(this.panel);
     this.panel.open=true;
     this.panel.style.display='block';
@@ -132,7 +162,7 @@ export class SoundLab{
   }
   private updateAvailability(){
     if(!this.panel)return;
-    const missing=!this.retroSoundOn&&!this.loaded.has('shiny');
+    const missing=!this.restoring&&!this.retroSoundOn&&!this.loaded.has('shiny');
     if(!missing){
       this.activationButton?.remove();
       this.activationButton=undefined;
@@ -168,7 +198,7 @@ export class SoundLab{
     const body=document.createElement('div');
     body.style.cssText='padding:0 13px 15px;display:grid;gap:12px;touch-action:manipulation;';
     const info=document.createElement('div');
-    info.textContent='GREEN: Shiny + Bass mix. RED: Soundscape Pad. RETROSOUND ON starts with the original arcade score, then crossfades to Soundscape Pad as defense reaches red. RETROSOUND OFF starts with Shiny + Bass and also fades to Soundscape near red. Effects always stay on. WAVs stay on your device.';
+    info.textContent='The game automatically loads both licensed audio tracks on each device. RETROSOUND ON starts with the original arcade score and fades into the Pad as defense reaches red. OFF uses Shiny + Bass and fades into the Pad. Sound effects remain active.';
     info.style.cssText='color:#bad7df;line-height:1.45;';
     body.append(info);
     const choiceLabel=document.createElement('label');
@@ -238,11 +268,11 @@ export class SoundLab{
     this.ambientSlider=mkSlider('Ambient',20);
     this.padSlider=mkSlider('Pads',27);
     const note=document.createElement('small');
-    note.textContent='Import each WAV once per device and browser. Not uploaded to the game server. Use headphones and tap the game to unlock sound.';
+    note.textContent='Audio loads automatically from the website. Import is only a fallback if a track is unavailable. Use headphones and tap the game to unlock sound.';
     note.style.cssText='color:#91b5bd;line-height:1.35;';
     body.append(note);
     this.status=document.createElement('div');
-    this.status.textContent='Load the NEW Shiny + Bass mix (audiomass-output.wav) and Soundscape Pad. Previous Shiny WAV is no longer used.';
+    this.status.textContent='Loading licensed Shiny + Bass and Soundscape Pad from the game…';
     this.status.style.cssText='min-height:34px;color:#b5ffe3;font-size:12px;';
     body.append(this.status);
     outer.append(body);
