@@ -5,6 +5,8 @@ import {SoundLab} from './soundLab';
 import {GlassSlime} from './glassSlime';
 
 const W=390, H=780;
+// The dental instruments defend the molars from ABOVE, not from behind them.
+const PLAYER_Y=565, MOLAR_Y=625, MOLAR_IMPACT_Y=639;
 const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff,0x82c7fc,0xfb88ad,0xb7e66c];
 const LEVELS=[
  {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:18,spawn:1.45,speed:25,integrity:100},
@@ -72,7 +74,7 @@ class Game extends Phaser.Scene{
     this.soundLabel.on('pointerdown',()=>{this.muted=!this.muted;this.soundLabel.setText(this.muted?'SOUND OFF':'SOUND ON ♪');this.audioEngine?.setMuted(this.muted);if(!this.muted)this.audioTest();});
     this.progressLabel=this.text(W/2,146,'0 / 12 NEUTRALIZED',14,'#c9dded').setOrigin(.5);
     this.add.rectangle(W/2,694,W-25,1,0x526680);
-    this.pen=this.add.graphics();this.player=this.add.container(W/2,628,[this.pen]);
+    this.pen=this.add.graphics();this.player=this.add.container(W/2,PLAYER_Y,[this.pen]);
     this.createTeeth();
     [0,1,2].forEach((i)=>{
       const x=75+i*120;
@@ -117,19 +119,19 @@ class Game extends Phaser.Scene{
     this.introScreen();
   }
   private createTeeth(){
-    // A row of protected teeth acts as a visual defense line.
-    // Invaders can take a tooth, but friendly projectiles pass through.
+    // Molars sit BELOW the moving instruments; the endo file can intercept
+    // invaders before they cross the final defense line.
     for(let i=0;i<12;i++){
       const x=24+i*31;
       const art=this.add.graphics().setDepth(2);
       art.fillStyle(0xf6f5e9,1);
-      art.fillRoundedRect(x-11,545,22,17,5);
-      art.fillTriangle(x-9,558,x-6,575,x,560);
-      art.fillTriangle(x+1,560,x+7,575,x+9,558);
+      art.fillRoundedRect(x-11,MOLAR_Y,22,17,5);
+      art.fillTriangle(x-9,MOLAR_Y+13,x-6,MOLAR_Y+30,x,MOLAR_Y+15);
+      art.fillTriangle(x+1,MOLAR_Y+15,x+7,MOLAR_Y+30,x+9,MOLAR_Y+13);
       art.lineStyle(1.2,0xa4cee0,.8);
-      art.strokeRoundedRect(x-11,545,22,17,5);
+      art.strokeRoundedRect(x-11,MOLAR_Y,22,17,5);
       art.lineStyle(1,0xa7cddd,.36);
-      art.lineBetween(x,547,x,555);
+      art.lineBetween(x,MOLAR_Y+2,x,MOLAR_Y+10);
       this.teeth.push({art,x,intact:true});
     }
   }
@@ -140,15 +142,15 @@ class Game extends Phaser.Scene{
         if(!tooth.intact)continue;
         tooth.intact=false;
         for(let i=0;i<4;i++)this.bossFragment(tooth.x+Phaser.Math.Between(-9,9),
-          555+Phaser.Math.Between(-8,8),i%2===0?0xf9f8ef:0x9fe5e5,true);
+          MOLAR_Y+10+Phaser.Math.Between(-8,8),i%2===0?0xf9f8ef:0x9fe5e5,true);
         this.tweens.add({targets:tooth.art,y:25+Math.random()*18,
           x:Phaser.Math.Between(-22,22),angle:Phaser.Math.Between(-45,45),
           alpha:0,duration:450+Math.random()*300,ease:'Cubic.easeIn',
           onComplete:()=>tooth.art.setVisible(false)});
       }
       this.cameras.main.shake(420,.015);
-      this.audioEngine?.implosion(x,552,true);
-      this.audioEngine?.toothExplosion(x,552,true);
+      this.audioEngine?.implosion(x,MOLAR_IMPACT_Y,true);
+      this.audioEngine?.toothExplosion(x,MOLAR_IMPACT_Y,true);
       return;
     }
     let target:typeof this.teeth[number]|undefined;
@@ -160,7 +162,7 @@ class Game extends Phaser.Scene{
     }
     if(!target)return;
     target.intact=false;
-    this.audioEngine?.toothExplosion(target.x,550,false);
+    this.audioEngine?.toothExplosion(target.x,MOLAR_IMPACT_Y,false);
     this.cameras.main.shake(120,.009);
     const art=target.art;
     this.tweens.add({targets:art,alpha:0,y:art.y+13,angle:Phaser.Math.Between(-15,15),
@@ -661,7 +663,9 @@ class Game extends Phaser.Scene{
       this.time.delayedCall(70,()=>{if(this.player.active)this.player.setScale(1)});
       this.tone(520,.095,.15,'triangle',this.player.x,this.player.y);
       this.noise(.045,.07,this.player.x,this.player.y-40);
-      for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,this.player.y)<72)this.hit(e,12);
+      // Prick near the actual endodontic file tip (PLAYER_Y - 49), not its handle.
+      // A forgiving contact radius makes the short-range tool viable.
+      for(const e of this.enemies)if(e.alive&&Phaser.Math.Distance.Between(e.node.x,e.node.y,this.player.x,this.player.y-40)<43)this.hit(e,12);
       return;
     }
     const interval=this.weapon===1?190:530;
@@ -820,11 +824,11 @@ class Game extends Phaser.Scene{
     }
     for(const e of this.enemies){
       if(!e.alive)continue;
-      if(e.node.y>552){const impactX=e.node.x;e.alive=false;e.node.destroy();if(this.level!==5||e.boss)this.missed++;
+      if(e.node.y>MOLAR_IMPACT_Y){const impactX=e.node.x;e.alive=false;e.node.destroy();if(this.level!==5||e.boss)this.missed++;
         this.strikeTooth(impactX,e.boss);
         this.integrity=Math.max(0,this.integrity-(e.boss?100:Math.ceil(100/12)));
         this.meter.width=this.integrity*3.5;this.meter.setFillStyle(this.integrity>40?0x6aebb0:0xff7489);
-        this.cameras.main.shake(100,.007);this.tone(115,.28,.16,'sawtooth',impactX,550);
+        this.cameras.main.shake(100,.007);this.tone(115,.28,.16,'sawtooth',impactX,MOLAR_IMPACT_Y);
         if(e.boss){
           // Give the tooth-shattering effect time to play before OUTBREAK.
           this.bossDeathPending=true;
