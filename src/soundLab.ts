@@ -49,6 +49,8 @@ export class SoundLab{
   private ambientSlider!:HTMLInputElement;
   private padSlider!:HTMLInputElement;
   private readyLabels=new Map<Stem,HTMLElement>();
+  private panel!:HTMLDetailsElement;
+  private activationButton?:HTMLButtonElement;
   constructor(private unlockAudio:()=>void,private showPanel=false){
     try{this.adaptiveEnabled=localStorage.getItem('endo-soundlab-adaptive-v1')!=='off'}catch{}
     this.render();
@@ -67,6 +69,7 @@ export class SoundLab{
       }catch{this.setStatus('Private storage unavailable; reimport WAV files on this device.')}
     }
     const names=TRACKS.filter(t=>this.loaded.has(t.id)).map(t=>t.label);
+    this.updateAvailability();
     this.setStatus(names.length===2?'Both WAV files READY. New Shiny + Bass mix plays when green; Soundscape when red.':names.length===1?'READY: '+names[0]+'. Load the other WAV too.':'Load the NEW Shiny + Bass Mix (audiomass-output.wav) and Soundscape Pad. Old Shiny is no longer used.');
   }
   private setStatus(message:string){this.status.textContent=message;}
@@ -82,7 +85,8 @@ export class SoundLab{
   }
   private markLoaded(id:Stem){
     const status=this.readyLabels.get(id);
-    if(status)status.textContent='REPLACE WAV';
+    if(status)status.textContent='READY · REPLACE';
+    this.updateAvailability();
   }
   private syncBuffers(){
     if(!this.engine)return;
@@ -106,10 +110,51 @@ export class SoundLab{
   }
   setRetroMode(enabled:boolean){
     this.retroSoundOn=enabled;
+    // Retro OFF must ALWAYS enable the ambient WAVs, even when an old
+    // Sound Lab preference on the device previously disabled the pads.
+    if(!enabled){
+      this.adaptiveEnabled=true;
+      this.selector.value='adaptive';
+      try{localStorage.setItem('endo-soundlab-adaptive-v1','on')}catch{}
+    }
+    this.engine?.setAdaptiveEnabled(this.adaptiveEnabled);
     this.engine?.setRetroMode(enabled);
+    this.updateAvailability();
+  }
+  hasShiny(){return this.loaded.has('shiny');}
+  showMissingShiny(){
+    if(this.hasShiny())return;
+    if(!this.panel.isConnected)document.body.append(this.panel);
+    this.panel.open=true;
+    this.panel.style.display='block';
+    this.setStatus('Shiny + Bass Mix is not on this phone yet. Tap ADD WAV next to Shiny + Bass Mix and select audiomass-output.wav. The file stays on this device.');
+    this.panel.scrollIntoView({block:'end',behavior:'smooth'});
+  }
+  private updateAvailability(){
+    if(!this.panel)return;
+    const missing=!this.retroSoundOn&&!this.loaded.has('shiny');
+    if(!missing){
+      this.activationButton?.remove();
+      this.activationButton=undefined;
+      return;
+    }
+    // A compact persistent mobile prompt also works when panel is closed.
+    if(!this.activationButton){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent='♫ LOAD SHINY WAV';
+      button.style.cssText='position:fixed;bottom:12px;right:12px;z-index:1100;'+
+        'font:700 12px system-ui;padding:9px 13px;background:#1a5661;'+
+        'border:1px solid #8af2d8;border-radius:20px;color:#e8fff8;'+
+        'box-shadow:0 3px 14px #0008;touch-action:manipulation;';
+      button.addEventListener('click',()=>this.showMissingShiny());
+      this.activationButton=button;
+      document.body.append(button);
+    }
   }
   private render(){
     const outer=document.createElement('details');
+    this.panel=outer;
     outer.id='endo-soundlab';
     outer.style.cssText=uiCss+'position:fixed;bottom:10px;left:50%;transform:translateX(-50%);'+
       'z-index:1000;width:min(342px,calc(100vw - 20px));max-height:85dvh;overflow-y:auto;'+
@@ -165,6 +210,7 @@ export class SoundLab{
           await this.decode(track.id,selected);
           this.markLoaded(track.id);
           this.syncBuffers();
+          this.updateAvailability();
           try{await save(track.id,selected)}
           catch{this.setStatus('Loaded for this session; browser storage unavailable.');return}
           this.setStatus(track.label+' replaced and saved locally. Adaptive mix updated.');
