@@ -140,6 +140,7 @@ export class GameAudioEngine{
   private compressor:DynamicsCompressorNode;
   private noiseBuffer:AudioBuffer;
   private paused=false;
+  private fallbackGains=new Map<'shiny'|'soundscape'|'bass',GainNode>();
   constructor(){
     const c=new AudioContext();this.ctx=c;
     const music=c.createGain(),fx=c.createGain(),ambient=c.createGain(),samples=c.createGain(),master=c.createGain();
@@ -152,6 +153,7 @@ export class GameAudioEngine{
     master.connect(limiter);limiter.connect(c.destination);
     this.musicBus=music;this.effectsBus=fx;this.ambientBus=ambient;this.sampleBus=samples;
     this.master=master;this.compressor=limiter;
+    this.createFallbackAmbience();
     const buffer=c.createBuffer(1,Math.floor(c.sampleRate*.55),c.sampleRate);
     const data=buffer.getChannelData(0);
     for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
@@ -162,6 +164,36 @@ export class GameAudioEngine{
       listener.positionX.value=0;listener.positionY.value=0;listener.positionZ.value=0;
       listener.forwardX.value=0;listener.forwardY.value=0;listener.forwardZ.value=-1;
       listener.upX.value=0;listener.upY.value=1;listener.upZ.value=0;
+    }
+  }
+  private createFallbackAmbience(){
+    // Procedural atmosphere plays when local licensed WAVs are not yet
+    // imported. Sustained C-minor textures, NO repetitive melody or beats.
+    const c=this.ctx;
+    const groups=[
+      {key:'shiny' as const,freqs:[130.81,155.56,196,261.63],vol:.10,filter:1150},
+      {key:'soundscape' as const,freqs:[123.47,146.83,185,246.94],vol:.095,filter:670},
+      {key:'bass' as const,freqs:[65.41,65.6,98],vol:.20,filter:250}
+    ];
+    for(const group of groups){
+      const gain=c.createGain(),lp=c.createBiquadFilter();
+      gain.gain.value=0;lp.type='lowpass';lp.frequency.value=group.filter;
+      lp.connect(gain);gain.connect(this.sampleBus);
+      this.fallbackGains.set(group.key,gain);
+      group.freqs.forEach((f,i)=>{
+        const o=c.createOscillator(),v=c.createGain();
+        o.type=group.key==='bass'?'sine':i%2?'triangle':'sine';
+        o.frequency.value=f;
+        // Soft detuning produces an evolving, spatial texture.
+        o.detune.value=(i%2===0?-1:1)*(i+1)*2.5;
+        v.gain.value=group.vol/group.freqs.length;
+        o.connect(v);v.connect(lp);o.start();
+      });
+      // Slow spectral drift; no periodic note-on events.
+      const lfo=c.createOscillator(),depth=c.createGain();
+      lfo.type='sine';lfo.frequency.value=group.key==='bass'?.037:.021;
+      depth.gain.value=group.key==='bass'?58:220;
+      lfo.connect(depth);depth.connect(lp.frequency);lfo.start();
     }
   }
   unlock(){if(this.ctx.state==='suspended')void this.ctx.resume();}
@@ -244,7 +276,6 @@ export class GameAudioEngine{
     this.updateStemLevels();
   }
   private updateStemLevels(){
-    if(!this.stems.size)return;
     const now=this.ctx.currentTime;
     // 100-75% defense: Shiny C minor + suspense bass C minor.
     // 40%-0% defense: Soundscape B minor dominant, with little Shiny
@@ -262,6 +293,13 @@ export class GameAudioEngine{
       stem.gain.gain.setTargetAtTime(Math.max(0,gains[key]),now,.72);
       if(key==='soundscape')
         stem.filter.frequency.setTargetAtTime(900+red*4400,now,1.0);
+    }
+    // When no WAV is present, a continuous non-melodic atmosphere fills
+    // that missing stem. Fade it away when the actual sample loads.
+    for(const [key,gain] of this.fallbackGains){
+      const missing=!this.stems.has(key);
+      const target=missing?gains[key]*(key==='bass'?.75:.60):0;
+      gain.gain.setTargetAtTime(Math.max(0,target),now,.7);
     }
   }
   private spatial(x:number,y:number,ambient=false){
