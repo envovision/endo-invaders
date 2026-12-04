@@ -223,6 +223,14 @@ export class GameAudioEngine{
     this.defense=normalized;this.musicActive=active;
     this.updateStemLevels();
   }
+  // An Outbreak can finish with the Pad at full volume. Reset the mix
+  // immediately at screen transitions; never inherit a previous red state
+  // when entering a menu or beginning a fresh round.
+  resetToSafeMix(){
+    this.defense=100;
+    this.musicActive=false;
+    this.updateStemLevels(true);
+  }
   private loopable(buffer:AudioBuffer):{audio:AudioBuffer;offset:number}{
     // The source WAVs have tails that fade to silence. Create a seamless
     // wrap crossfade locally; retain the raw user file in browser storage.
@@ -287,7 +295,7 @@ export class GameAudioEngine{
     }
     this.updateStemLevels();
   }
-  private updateStemLevels(){
+  private updateStemLevels(reset=false){
     const now=this.ctx.currentTime;
     // Two actual WAV files only: a spacious Shiny layer for safe defense
     // and a Soundscape layer which gradually takes over as teeth are lost.
@@ -303,7 +311,15 @@ export class GameAudioEngine{
       soundscape:mix*(this.retroMode?.62*red:(.03*green+.58*red))
     };
     for(const [key,stem] of this.stems){
-      stem.gain.gain.setTargetAtTime(gains[key],now,.85);
+      if(reset){
+        // Cancel all old red-zone automation and crossfade quickly into
+        // the appropriate green-zone soundtrack (Shiny when retro is OFF).
+        stem.gain.gain.cancelScheduledValues(now);
+        stem.gain.gain.setValueAtTime(stem.gain.gain.value,now);
+        stem.gain.gain.linearRampToValueAtTime(gains[key],now+.38);
+      }else{
+        stem.gain.gain.setTargetAtTime(gains[key],now,.85);
+      }
       if(key==='soundscape')
         stem.filter.frequency.setTargetAtTime(1900+red*6800,now,1.3);
     }
