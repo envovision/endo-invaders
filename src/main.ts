@@ -259,7 +259,9 @@ class Game extends Phaser.Scene{
   }
   // A separate cinematic attract screen: no level cards or gameplay HUD competing for attention.
   private introScreen(){
-    this.started=false;this.ended=false;this.soundtrack.setCue('menu');this.clearOverlay();
+    this.started=false;this.ended=false;
+    this.audioEngine?.resetToSafeMix();
+    this.soundtrack.setCue('menu');this.clearOverlay();
     const bg=this.add.rectangle(W/2,H/2,W,H,0x07121d,1);
     const sky=this.background.createScreenSky();
     // Minimal, dark intro: no rings or cosmic bands behind the title.
@@ -355,6 +357,7 @@ class Game extends Phaser.Scene{
   // Brief animated defeat interstitial; no full level selector over the message.
   // Return automatically to the cinematic intro, or allow an immediate skip.
   private outbreakScreen(){
+    this.audioEngine?.resetToSafeMix();
     this.soundtrack.setCue('lose');
     this.clearOverlay();
     const bg=this.add.rectangle(W/2,H/2,W,H,0x081625,1);
@@ -406,6 +409,7 @@ class Game extends Phaser.Scene{
   }
   // Focused level select and compact transition screens, with no overlapping slogans.
   private menu(mode:'select'|'win'|'lose'|'complete'){
+    this.audioEngine?.resetToSafeMix();
     this.soundtrack.setCue(mode==='win'?'win':mode==='lose'?'lose':mode==='complete'?'complete':'menu');
     this.clearOverlay();
     const backdrop=this.add.rectangle(W/2,H/2,W,H,0x091725,1);
@@ -498,6 +502,8 @@ class Game extends Phaser.Scene{
   }
   private startLevel(n:number){
     if(this.isPaused)this.setPaused(false);
+    // Do not carry the previous round's red-zone Pad into this level.
+    this.audioEngine?.resetToSafeMix();
     this.clearWorld();this.level=n;this.background.setLevel(n);this.score=0;this.integrity=LEVELS[n-1].integrity;this.spawned=0;this.cleared=0;this.missed=0;
     this.timeInLevel=0;this.clock=0;this.lastSpatialMovement=0;this.lastSpawn=0;this.lastShot=0;this.lastVolley=0;this.hitsInRow=0;this.lastKillTime=0;this.aggression=0;this.groupSerial=0;this.bossDeathPending=false;this.bossDefeated=false;this.escortKills=0;this.escortSpawned=0;this.activeControlPointerId=null;this.toothInvaderCount=0;this.toothDefenseLeft=0;this.toothDefenseCooldown=0;this.toothHintUntil=0;this.ended=false;this.started=true;this.targetX=W/2;this.player.x=W/2;
     this.overlay.setVisible(false);this.meter.width=350;this.meter.setFillStyle(0x6aebb0);
