@@ -10,7 +10,7 @@ const W=390, H=780;
 const PLAYER_Y=565, MOLAR_Y=625, MOLAR_IMPACT_Y=639;
 const COLORS=[0x92f6e5,0xf3b568,0xd3a0ff,0x82c7fc,0xfb88ad,0xb7e66c];
 const LEVELS=[
- {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:18,spawn:1.45,speed:25,integrity:100},
+ {name:'THE CLASSICS',tag:'Rows of bacteria. Learn the ropes.',quota:26,spawn:1.05,speed:25,integrity:100},
  {name:'BREAK FORMATION',tag:'They refuse to stay in formation.',quota:28,spawn:.96,speed:35,integrity:100},
  {name:'CLUSTER ATTACK',tag:'Spirochetes and viruses swarm.',quota:27,spawn:.92,speed:39,integrity:100},
  {name:'MUTATIONS',tag:'A damaged invader may divide.',quota:30,spawn:.85,speed:46,integrity:100},
@@ -836,7 +836,7 @@ class Game extends Phaser.Scene{
     if(this.spawned>=limit)return;
     const free=limit-this.spawned;
     // Smaller waves give each intelligent invader room to be noticed.
-    const count=Math.min(free,this.level===1?5:this.level===2?3:this.level===3?2:3);
+    const count=Math.min(free,this.level===1?4:this.level===2?3:this.level===3?2:3);
     const group=this.groupSerial++,center=Phaser.Math.Between(95,W-95);
     for(let i=0;i<count;i++){
       const column=i-(count-1)/2;
@@ -1160,11 +1160,15 @@ class Game extends Phaser.Scene{
         this.lastVolley=this.timeInLevel;
       }
     }else if(this.cleared<cfg.quota&&this.spawned<cfg.quota+this.missed&&
-      // Cap live population, not just total spawns: the slower intelligent
-      // invaders otherwise accumulate and make levels 3-4 feel hectic.
-      (this.level<3||this.enemies.filter(e=>e.alive&&!e.boss).length<
-        (this.level===3?5:6))&&
-      this.timeInLevel-this.lastSpawn>(this.spawned===0?.65:cfg.spawn*(this.level>=3?4.1:3.5))){
+      // The Classics: keep the field populated with frequent small waves,
+      // but wait until at most four invaders remain to avoid a swarm.
+      // Later levels retain their existing slower, AI-aware population cap.
+      (this.level===1
+        ? this.enemies.filter(e=>e.alive&&!e.boss).length<=4
+        : this.level<3||this.enemies.filter(e=>e.alive&&!e.boss).length<
+          (this.level===3?5:6))&&
+      this.timeInLevel-this.lastSpawn>
+        (this.spawned===0?.65:this.level===1?2.9:cfg.spawn*(this.level>=3?4.1:3.5))){
       this.spawnGroup();
     }
     // Shooting is allowed ONLY while the weapon is actively controlled:
